@@ -1,4 +1,2 @@
-# vidryo_api
+# vidryo 
 
-this is the API 
-# Hi This is AP
