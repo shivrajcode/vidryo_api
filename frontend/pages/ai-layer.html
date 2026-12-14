@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — AI layer</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="/dashboard.html"><strong>Vidyro</strong></a>
+    <span class="muted">AI layer</span>
+    <button class="link" onclick="logout()">Sign out</button>
+  </header>
+
+  <main class="container">
+    <h2>AI layer (example module page)</h2>
+    <p class="muted">Copy this file to start your own module page.</p>
+    <pre id="out" class="card">Loading…</pre>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    (async () => {
+      await requireLogin();
+      const out = document.getElementById("out");
+      try {
+        out.textContent = JSON.stringify(await api("/api/ai/"), null, 2);
+      } catch (err) {
+        out.textContent = err.message;
+      }
+    })();
+  </script>
+</body>
+</html>
