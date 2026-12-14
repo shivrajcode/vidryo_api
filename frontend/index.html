@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Login</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <main class="center">
+    <form id="login-form" class="card">
+      <h1>Vidyro</h1>
+      <p class="muted">Sign in to continue</p>
+      <label>Email <input type="email" name="email" required autocomplete="username" /></label>
+      <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
+      <button type="submit">Sign in</button>
+      <p id="error" class="error" hidden></p>
+    </form>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    const form = document.getElementById("login-form");
+    const errorEl = document.getElementById("error");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      const sb = await getSupabase();
+      const { error } = await sb.auth.signInWithPassword({
+        email: form.email.value,
+        password: form.password.value,
+      });
+      if (error) {
+        errorEl.textContent = error.message;
+        errorEl.hidden = false;
+        return;
+      }
+      window.location.href = "/dashboard.html";
+    });
+  </script>
+</body>
+</html>

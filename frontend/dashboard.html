@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <strong>Vidyro</strong>
+    <span id="who" class="muted"></span>
+    <button class="link" onclick="logout()">Sign out</button>
+  </header>
+
+  <main class="container">
+    <h2>Modules</h2>
+    <p class="muted">Each intern adds their demo page under <code>frontend/pages/</code> and links it here.</p>
+    <ul class="modules">
+      <li><a href="/pages/ai-layer.html">AI layer, cost meter &amp; report-card comments</a> <span class="muted">— Shivraj</span></li>
+      <li><span>Parent &amp; student assistant, notifications</span> <span class="muted">— Samir</span></li>
+      <li><span>Transport, reception, library, canteen</span> <span class="muted">— Anuj</span></li>
+      <li><span>Finance &amp; HR drafts</span> <span class="muted">— Rojesh</span></li>
+      <li><span>Monitoring &amp; test runner</span> <span class="muted">— Raj Krishna</span></li>
+    </ul>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    (async () => {
+      await requireLogin();
+      try {
+        const me = await api("/api/me");
+        document.getElementById("who").textContent = `${me.full_name} · ${me.role}`;
+      } catch (err) {
+        document.getElementById("who").textContent = err.message;
+      }
+    })();
+  </script>
+</body>
+</html>
