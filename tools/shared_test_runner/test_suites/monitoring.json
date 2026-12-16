@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "module": "monitoring",
+  "description": "Monitoring module suite. MON-001..004 and MON-007 reflect behaviour already covered by tests/test_system.py and app/routers/system.py; MON-005/006 need a test-user token in VIDYRO_TEST_TOKEN (BLOCKED without it). MON-006 checks the current placeholder response of /api/monitoring/ and must be updated when real monitoring endpoints exist.",
+  "tests": [
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-001",
+      "name": "Health endpoint returns ok",
+      "description": "GET /api/health is public (app/routers/system.py).",
+      "method": "GET",
+      "endpoint": "/api/health",
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "json_equals",
+          "path": "status",
+          "value": "ok"
+        }
+      ],
+      "timeout": 5,
+      "tags": [
+        "smoke",
+        "public"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-002",
+      "name": "Protected route rejects missing token",
+      "description": "GET /api/me without Authorization must be 401 (tests/test_system.py).",
+      "method": "GET",
+      "endpoint": "/api/me",
+      "expected_status": 401,
+      "timeout": 5,
+      "tags": [
+        "auth",
+        "security"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-003",
+      "name": "Monitoring module rejects missing token",
+      "description": "Every module router depends on CurrentUser, so no token means 401.",
+      "method": "GET",
+      "endpoint": "/api/monitoring/",
+      "expected_status": 401,
+      "timeout": 5,
+      "tags": [
+        "auth",
+        "security"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-004",
+      "name": "Public config never exposes the secret key",
+      "description": "GET /api/config returns only the publishable key.",
+      "method": "GET",
+      "endpoint": "/api/config",
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "json_exists",
+          "path": "supabase_publishable_key"
+        },
+        {
+          "type": "json_absent",
+          "path": "supabase_secret_key"
+        },
+        {
+          "type": "body_not_contains",
+          "value": "sb_secret_"
+        }
+      ],
+      "timeout": 5,
+      "tags": [
+        "security",
+        "public"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-005",
+      "name": "Authenticated user can read own identity",
+      "description": "Needs a test-user access token in VIDYRO_TEST_TOKEN.",
+      "method": "GET",
+      "endpoint": "/api/me",
+      "auth_env": "VIDYRO_TEST_TOKEN",
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "json_type",
+          "path": "id",
+          "value": "string"
+        },
+        {
+          "type": "json_exists",
+          "path": "role"
+        }
+      ],
+      "timeout": 10,
+      "tags": [
+        "auth"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-006",
+      "name": "Monitoring placeholder endpoint answers when authenticated",
+      "description": "Placeholder response in app/modules/monitoring/router.py; update when real endpoints exist.",
+      "method": "GET",
+      "endpoint": "/api/monitoring/",
+      "auth_env": "VIDYRO_TEST_TOKEN",
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "json_equals",
+          "path": "module",
+          "value": "monitoring"
+        }
+      ],
+      "timeout": 10,
+      "tags": [
+        "auth",
+        "placeholder"
+      ]
+    },
+    {
+      "module": "monitoring",
+      "owner": "Raj Krishna",
+      "id": "MON-007",
+      "name": "Frontend login page is served",
+      "description": "GET / serves frontend/index.html (tests/test_system.py).",
+      "method": "GET",
+      "endpoint": "/",
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "body_contains",
+          "value": "Vidyro"
+        }
+      ],
+      "timeout": 5,
+      "tags": [
+        "smoke",
+        "public"
+      ]
+    }
+  ]
+}

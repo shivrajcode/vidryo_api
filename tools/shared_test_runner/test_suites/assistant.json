@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "module": "assistant",
+  "description": "Assistant test suite. Contains only a BLOCKED sample: replace it with the real test cases for this module (see ../README.md, 'How to add test cases').",
+  "tests": [
+    {
+      "id": "AST-SAMPLE-001",
+      "module": "assistant",
+      "owner": "Samir",
+      "name": "SAMPLE - replace with a real test case",
+      "description": "Placeholder showing the format. The endpoint below is NOT a real Vidyro endpoint. Replace endpoint/expected values with your module's actual ones, then delete the blocked_reason line.",
+      "method": "GET",
+      "endpoint": "/sample/replace-with-your-module-endpoint",
+      "headers": {},
+      "query": {},
+      "expected_status": 200,
+      "assertions": [
+        {
+          "type": "json_exists",
+          "path": "replace_with_expected_field"
+        }
+      ],
+      "timeout": 10,
+      "tags": [
+        "sample"
+      ],
+      "blocked_reason": "TEMPLATE: sample endpoint has not been replaced with a real module endpoint yet"
+    }
+  ]
+}

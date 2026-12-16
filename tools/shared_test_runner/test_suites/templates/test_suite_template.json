@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "module": "operations",
+  "description": "TEMPLATE - copy this file to ../<your_module>.json (e.g. operations.json) and edit. Every endpoint here is a SAMPLE, not a real Vidyro endpoint.",
+  "tests": [
+    {
+      "id": "OPS-001",
+      "module": "operations",
+      "owner": "Your Name",
+      "name": "Sample: list items returns 200",
+      "description": "GET with a query string and a login token taken from an environment variable.",
+      "method": "GET",
+      "endpoint": "/sample/items",
+      "headers": {"Accept": "application/json"},
+      "query": {"limit": 5, "active": true},
+      "auth_env": "VIDYRO_TEST_TOKEN",
+      "expected_status": 200,
+      "assertions": [
+        {"type": "json_type", "path": "items", "value": "array"},
+        {"type": "json_exists", "path": "items[0].id"},
+        {"type": "response_time_lt", "value": 2000}
+      ],
+      "timeout": 10,
+      "tags": ["sample", "read"],
+      "role": "teacher",
+      "language": "en"
+    },
+    {
+      "id": "OPS-002",
+      "module": "operations",
+      "owner": "Your Name",
+      "name": "Sample: create item returns 201",
+      "description": "POST with a JSON body. Several accepted statuses can be given as a list.",
+      "method": "POST",
+      "endpoint": "/sample/items",
+      "headers": {"X-Sample-Header": "${VIDYRO_TEST_SAMPLE_HEADER}"},
+      "body": {"name": "Sample item", "quantity": 1},
+      "auth_env": "VIDYRO_TEST_TOKEN",
+      "requires_env": ["VIDYRO_TEST_SAMPLE_HEADER"],
+      "expected_status": [200, 201],
+      "assertions": [
+        {"type": "json_equals", "path": "name", "value": "Sample item"},
+        {"type": "json_regex", "path": "id", "pattern": "^[0-9a-f-]{36}$"}
+      ],
+      "tags": ["sample", "write"]
+    },
+    {
+      "id": "OPS-003",
+      "module": "operations",
+      "owner": "Your Name",
+      "name": "Sample: unauthenticated request is rejected",
+      "method": "DELETE",
+      "endpoint": "/sample/items/123",
+      "expected_status": [401, 403],
+      "tags": ["sample", "security"]
+    },
+    {
+      "id": "OPS-004",
+      "module": "operations",
+      "owner": "Your Name",
+      "name": "Sample: documented prerequisite not met",
+      "description": "Use blocked_reason when a test cannot run yet (missing feature, missing permission, waiting for the team lead). It is reported as BLOCKED, never PASS or FAIL.",
+      "method": "PUT",
+      "endpoint": "/sample/items/123",
+      "body": {"quantity": 2},
+      "expected_status": 200,
+      "blocked_reason": "Waiting for the update endpoint to be merged"
+    }
+  ]
+}
