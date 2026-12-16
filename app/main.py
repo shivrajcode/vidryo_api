@@ -1,3 +1,4 @@
+
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -60,15 +61,38 @@ def create_app() -> FastAPI:
     # All API routes live under /api so they never clash with frontend files.
     app.include_router(system_router, prefix="/api")
     app.include_router(ai_layer_router, prefix="/api/ai", tags=["AI layer (Shivraj)"])
-    app.include_router(report_cards_router, prefix="/api/report-cards", tags=["Report-card comments (Shivraj)"])
-    app.include_router(assistant_router, prefix="/api/assistant", tags=["Assistant (Samir)"])
-    app.include_router(notifications_router, prefix="/api/notifications", tags=["Notifications (Samir)"])
-    app.include_router(operations_router, prefix="/api/operations", tags=["Operations (Anuj)"])
-    app.include_router(finance_hr_router, prefix="/api/finance-hr", tags=["Finance & HR (Rojesh)"])
-    app.include_router(monitoring_router, prefix="/api/monitoring", tags=["Monitoring (Raj Krishna)"])
+    app.include_router(
+        report_cards_router,
+        prefix="/api/report-cards",
+        tags=["Report-card comments (Shivraj)"],
+    )
+    app.include_router(
+        assistant_router,
+        prefix="/api/assistant",
+        tags=["Assistant (Samir)"],
+    )
+    app.include_router(
+        notifications_router,
+        prefix="/api/notifications",
+        tags=["Notifications (Samir)"],
+    )
+    app.include_router(
+        operations_router,
+        prefix="/api/operations",
+        tags=["Operations (Anuj)"],
+    )
+    app.include_router(
+        finance_hr_router,
+        prefix="/api/finance-hr",
+        tags=["Finance & HR (Rojesh)"],
+    )
+    app.include_router(
+        monitoring_router,
+        prefix="/api/monitoring",
+        tags=["Monitoring (Raj Krishna)"],
+    )
 
-    # Frontend files: make the browser revalidate every time (cheap 304 via ETag),
-    # so a page never runs with a stale style.css or layout.js after a change.
+    # Frontend files: make the browser revalidate every time.
     @app.middleware("http")
     async def revalidate_frontend(request: Request, call_next):
         response = await call_next(request)
