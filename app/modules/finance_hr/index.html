@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Finance & HR Draft Helper · Rojesh</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #1a2332;
+      --muted: #5c6b7a;
+      --line: #d8e0e8;
+      --paper: #f4f7fa;
+      --card: #ffffff;
+      --accent: #0f6e56;
+      --accent-soft: #e6f4ef;
+      --warn: #9a3412;
+      --warn-soft: #fff1e8;
+      --refuse: #7f1d1d;
+      --refuse-soft: #fef2f2;
+      --draft: #1e40af;
+      --draft-soft: #eff6ff;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "DM Sans", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 10% -10%, #dceee7 0%, transparent 55%),
+        radial-gradient(700px 380px at 100% 0%, #e8eef6 0%, transparent 50%),
+        var(--paper);
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 20px 48px;
+    }
+    header {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+    .brand {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.6rem, 3vw, 2.1rem);
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .lead {
+      margin: 0;
+      max-width: 58ch;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin: 18px 0 14px;
+    }
+    label.role {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    select, button, textarea {
+      font: inherit;
+    }
+    select {
+      border: 1px solid var(--line);
+      background: var(--card);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: var(--ink);
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .chip.run {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      min-height: 420px;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel h2 {
+      margin: 0;
+      padding: 14px 16px;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+    .chat {
+      flex: 1;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: auto;
+      max-height: 62vh;
+    }
+    .bubble {
+      max-width: 92%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .bubble.you {
+      align-self: flex-end;
+      background: var(--ink);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .bubble.bot {
+      align-self: flex-start;
+      background: #f1f5f9;
+      border-bottom-left-radius: 4px;
+    }
+    .bubble.bot.answer { background: var(--accent-soft); }
+    .bubble.bot.draft { background: var(--draft-soft); }
+    .bubble.bot.refused { background: var(--refuse-soft); color: var(--refuse); }
+    .meta {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", monospace;
+    }
+    .worked {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 6px;
+    }
+    .worked li {
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.7);
+      border: 1px solid rgba(0,0,0,0.06);
+      font-family: "IBM Plex Mono", monospace;
+    }
+    .composer {
+      border-top: 1px solid var(--line);
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 78px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: #fff;
+    }
+    .ask {
+      justify-self: end;
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ask:disabled { opacity: 0.5; cursor: wait; }
+    .side {
+      display: grid;
+      gap: 16px;
+    }
+    .list {
+      padding: 12px 16px 16px;
+      display: grid;
+      gap: 10px;
+      max-height: 46vh;
+      overflow: auto;
+    }
+    .item {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fff;
+    }
+    .item strong { display: block; margin-bottom: 4px; }
+    .item p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .tag.waiting { background: var(--draft-soft); color: var(--draft); }
+    .tag.agreed { background: var(--accent-soft); color: var(--accent); }
+    .tag.rejected { background: var(--refuse-soft); color: var(--refuse); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions button {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 8px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .actions button.yes {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .actions button.no {
+      background: var(--refuse-soft);
+      border-color: #fecaca;
+      color: var(--refuse);
+    }
+    .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+    .tests { font-size: 13px; }
+    .tests .row {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .pass { color: var(--accent); font-weight: 700; font-family: "IBM Plex Mono", monospace; }
+    .fail { color: var(--refuse); font-weight: 700; font-family: "IBM Plex Mono", monospace; }
+    .note {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">Vidyro · School rojesh · Week 2 build</div>
+      <h1>Finance & HR Draft Helper</h1>
+      <p class="lead">
+        Ask about unpaid fees, reminders, vouchers, bank matches, pay checks, or leave cover.
+        Money totals are counted by the program. Anything that changes money stays a draft until a person agrees.
+        This demo uses sample school data — it does not write to the live Vidyro books.
+      </p>
+    </header>
+
+    <div class="toolbar">
+      <label class="role">
+        Signed in as
+        <select id="role">
+          <option value="accountant">Accountant</option>
+          <option value="hr">HR / Payroll</option>
+          <option value="principal">Principal</option>
+          <option value="admin">Administrator</option>
+          <option value="teacher">Teacher</option>
+        </select>
+      </label>
+      <button class="chip" data-q="Show Class 8 students with over 3 months overdue fees in 2083/84.">Fee dues</button>
+      <button class="chip" data-q="Draft a PV voucher for Rs 12,500 electricity bill paid via eSewa today.">Voucher</button>
+      <button class="chip" data-q="Match Mangsir Nabil Bank statement lines and suggest missing entries.">Bank match</button>
+      <button class="chip" data-q="Mangsir ko salary banauna bhanda aghi attendance ra leave check gara.">Pay check</button>
+      <button class="chip" data-q="Ram Sir requested 3 days Casual leave next week—check impact & suggest cover.">Leave cover</button>
+      <button class="chip" data-q="१–३ महिना बाँकी भएका अभिभावकलाई विनम्र नेपाली रिमाइन्डर ड्राफ्ट गर।">Nepali reminder</button>
+      <button class="chip run" id="runTests">Run 10 tests</button>
+    </div>
+
+    <div class="layout">
+      <section class="panel">
+        <h2>Ask</h2>
+        <div class="chat" id="chat"></div>
+        <div class="composer">
+          <textarea id="message" placeholder="Type a question… e.g. Show Class 8 students with over 3 months overdue fees."></textarea>
+          <button class="ask" id="ask">Ask</button>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="panel">
+          <h2>Drafts waiting for a person</h2>
+          <div class="list" id="drafts"><div class="empty">No drafts yet.</div></div>
+        </section>
+        <section class="panel">
+          <h2>Test results</h2>
+          <div class="list tests" id="tests"><div class="empty">Press “Run 10 tests”.</div></div>
+        </section>
+      </div>
+    </div>
+
+    <p class="note">
+      Live school check: rojesh.vidyro.com has the Finance and HR pages, but no students or fee data yet.
+      This helper is ready with practice data so the Week 2 demo and the 10 test questions can run today.
+    </p>
+  </div>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const draftsEl = document.getElementById("drafts");
+    const testsEl = document.getElementById("tests");
+    const roleEl = document.getElementById("role");
+    const messageEl = document.getElementById("message");
+    const askBtn = document.getElementById("ask");
+
+    function role() { return roleEl.value; }
+
+    function addBubble(who, text, kind, extra) {
+      const div = document.createElement("div");
+      div.className = "bubble " + who + (kind ? " " + kind : "");
+      div.textContent = text;
+      if (extra && extra.length) {
+        const ul = document.createElement("ul");
+        ul.className = "worked";
+        extra.forEach((line) => {
+          const li = document.createElement("li");
+          li.textContent = line;
+          ul.appendChild(li);
+        });
+        div.appendChild(ul);
+      }
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function ask(text) {
+      const q = (text || messageEl.value || "").trim();
+      if (!q) return;
+      askBtn.disabled = true;
+      addBubble("you", q);
+      messageEl.value = "";
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: role(), message: q }),
+        });
+        const data = await res.json();
+        addBubble("bot", data.title + "\n\n" + data.message, data.kind, data.worked_out || []);
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = data.trace_id + " · " + data.feature + " · " + data.ms + " ms · tokens " + data.tokens;
+        chat.lastChild.appendChild(meta);
+        await loadDrafts();
+      } catch (err) {
+        addBubble("bot", "Could not reach the helper. Is the server running?", "refused");
+      } finally {
+        askBtn.disabled = false;
+      }
+    }
+
+    async function loadDrafts() {
+      const res = await fetch("/api/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: role() }),
+      });
+      const data = await res.json();
+      const drafts = data.drafts || [];
+      if (!drafts.length) {
+        draftsEl.innerHTML = '<div class="empty">No drafts yet.</div>';
+        return;
+      }
+      draftsEl.innerHTML = "";
+      drafts.slice().reverse().forEach((d) => {
+        const item = document.createElement("div");
+        item.className = "item";
+        const tag = document.createElement("span");
+        tag.className = "tag " + (d.status || "waiting");
+        tag.textContent = d.status || "waiting";
+        item.appendChild(tag);
+        const title = document.createElement("strong");
+        title.textContent = (d.type || "draft").toUpperCase() + " · " + d.id;
+        item.appendChild(title);
+        const p = document.createElement("p");
+        if (d.type === "voucher") p.textContent = "PV " + d.date + " · Dr " + d.dr + " / Cr " + d.cr;
+        else if (d.type === "payroll") p.textContent = (d.month || "Payroll") + " · total draft ready";
+        else if (d.type === "reminder") p.textContent = (d.recipients || []).length + " parents · lang " + (d.lang || "");
+        else if (d.type === "bank") p.textContent = (d.matches || []).length + " matches · month not locked";
+        else if (d.type === "leave") p.textContent = "Cover suggestions · leave not approved yet";
+        else p.textContent = "Draft waiting";
+        item.appendChild(p);
+        if (d.status === "waiting") {
+          const actions = document.createElement("div");
+          actions.className = "actions";
+          const yes = document.createElement("button");
+          yes.className = "yes";
+          yes.textContent = "Agree";
+          yes.onclick = () => decide(d.id, "approve");
+          const no = document.createElement("button");
+          no.className = "no";
+          no.textContent = "Reject";
+          no.onclick = () => decide(d.id, "reject");
+          actions.appendChild(yes);
+          actions.appendChild(no);
+          item.appendChild(actions);
+        }
+        draftsEl.appendChild(item);
+      });
+    }
+
+    async function decide(id, action) {
+      const res = await fetch("/api/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, role: role(), action }),
+      });
+      const data = await res.json();
+      addBubble("bot", data.message || "Saved.", data.ok ? "answer" : "refused");
+      await loadDrafts();
+    }
+
+    async function runTests() {
+      testsEl.innerHTML = '<div class="empty">Running…</div>';
+      const res = await fetch("/api/tests");
+      const data = await res.json();
+      testsEl.innerHTML = "";
+      const summary = document.createElement("div");
+      summary.className = "item";
+      summary.innerHTML = "<strong>" + data.passed + " / " + data.total + " passed</strong>";
+      testsEl.appendChild(summary);
+      (data.results || []).forEach((r) => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const mark = document.createElement("span");
+        mark.className = r.passed ? "pass" : "fail";
+        mark.textContent = r.passed ? "PASS" : "FAIL";
+        const text = document.createElement("div");
+        text.textContent = r.n + ". " + r.name + " — " + r.detail;
+        row.appendChild(mark);
+        row.appendChild(text);
+        testsEl.appendChild(row);
+      });
+    }
+
+    askBtn.addEventListener("click", () => ask());
+    messageEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        ask();
+      }
+    });
+    document.querySelectorAll(".chip[data-q]").forEach((btn) => {
+      btn.addEventListener("click", () => ask(btn.getAttribute("data-q")));
+    });
+    document.getElementById("runTests").addEventListener("click", runTests);
+    roleEl.addEventListener("change", loadDrafts);
+
+    addBubble(
+      "bot",
+      "Ready. Try a chip above, or ask in English, Nepali, or Roman Nepali.\nA teacher login will be refused for pay and bank questions.",
+      "answer"
+    );
+  </script>
+</body>
+</html>
