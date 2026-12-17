@@ -8,14 +8,22 @@
 </head>
 <body>
   <main class="center">
-    <form id="login-form" class="card">
-      <h1>Vidyro</h1>
-      <p class="muted">Sign in to continue</p>
-      <label>Email <input type="email" name="email" required autocomplete="username" /></label>
-      <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
-      <button type="submit">Sign in</button>
-      <p id="error" class="error" hidden></p>
-    </form>
+    <div class="stack">
+      <form id="login-form" class="card">
+        <h1>Vidyro</h1>
+        <p class="muted">Sign in to continue</p>
+        <label>Email <input type="email" name="email" required autocomplete="username" /></label>
+        <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
+        <button type="submit" id="submit-btn">Sign in</button>
+        <p id="error" class="error" hidden></p>
+      </form>
+
+      <section id="demo" class="card demo" hidden>
+        <strong>Demo login</strong>
+        <p class="muted small">Local testing only. Click a role to fill the form.</p>
+        <div id="demo-buttons" class="chips"></div>
+      </section>
+    </div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -23,22 +31,47 @@
   <script>
     const form = document.getElementById("login-form");
     const errorEl = document.getElementById("error");
+    const submitBtn = document.getElementById("submit-btn");
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       errorEl.hidden = true;
-      const sb = await getSupabase();
-      const { error } = await sb.auth.signInWithPassword({
-        email: form.email.value,
-        password: form.password.value,
-      });
-      if (error) {
-        errorEl.textContent = error.message;
-        errorEl.hidden = false;
-        return;
+      submitBtn.disabled = true;
+      try {
+        const sb = await getSupabase();
+        const { error } = await sb.auth.signInWithPassword({
+          email: form.email.value.trim(),
+          password: form.password.value,
+        });
+        if (error) throw error;
+        window.location.href = "/dashboard.html";
+      } catch (err) {
+        showError(errorEl, err);
+      } finally {
+        submitBtn.disabled = false;
       }
-      window.location.href = "/dashboard.html";
     });
+
+    // One-click demo buttons (the server only sends these when APP_ENV=local).
+    (async () => {
+      const cfg = await getConfig();
+      if (!cfg.demo) return;
+      const box = document.getElementById("demo-buttons");
+      for (const acc of cfg.demo.accounts) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.textContent = acc.label;
+        btn.title = acc.email;
+        btn.addEventListener("click", () => {
+          form.email.value = acc.email;
+          form.password.value = cfg.demo.password;
+          submitBtn.focus();
+        });
+        box.appendChild(btn);
+      }
+      document.getElementById("demo").hidden = false;
+    })();
   </script>
 </body>
 </html>
