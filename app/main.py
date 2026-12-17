@@ -17,6 +17,7 @@ from app.modules.finance_hr.router import router as finance_hr_router
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.operations.router import router as operations_router
+from app.modules.report_cards.router import router as report_cards_router
 from app.routers.system import router as system_router
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     # All API routes live under /api so they never clash with frontend files.
     app.include_router(system_router, prefix="/api")
     app.include_router(ai_layer_router, prefix="/api/ai", tags=["AI layer (Shivraj)"])
+    app.include_router(report_cards_router, prefix="/api/report-cards", tags=["Report-card comments (Shivraj)"])
     app.include_router(assistant_router, prefix="/api/assistant", tags=["Assistant (Samir)"])
     app.include_router(notifications_router, prefix="/api/notifications", tags=["Notifications (Samir)"])
     app.include_router(operations_router, prefix="/api/operations", tags=["Operations (Anuj)"])
