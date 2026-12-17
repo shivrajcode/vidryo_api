@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Report-card comments</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="/dashboard.html"><strong>Vidyro</strong></a>
+    <span class="muted">Report-card comments</span>
+    <span id="who" class="muted"></span>
+    <button class="link" onclick="logout()">Sign out</button>
+  </header>
+
+  <main class="container wide">
+    <h2>Report-card comments</h2>
+    <p class="muted">
+      Numbers are calculated by the system. The AI only writes the wording, and nothing is printed
+      until a teacher approves it.
+    </p>
+
+    <section class="card toolbar">
+      <label>Class <select id="class"></select></label>
+      <label>Exam <select id="exam"></select></label>
+      <label>Language
+        <select id="language">
+          <option value="en">English</option>
+          <option value="ne">Nepali</option>
+        </select>
+      </label>
+      <button id="generate-btn">Generate drafts for class</button>
+      <button id="print-btn" class="secondary">Print approved</button>
+      <span id="summary" class="muted small"></span>
+    </section>
+
+    <p id="error" class="error" hidden></p>
+    <p id="notice" class="notice" hidden></p>
+
+    <div id="list" class="comment-list"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+  <script>
+    const errorEl = document.getElementById("error");
+    const noticeEl = document.getElementById("notice");
+    const classEl = document.getElementById("class");
+    const examEl = document.getElementById("exam");
+    const langEl = document.getElementById("language");
+    const listEl = document.getElementById("list");
+    let rows = [];
+
+    function notice(msg) { noticeEl.textContent = msg; noticeEl.hidden = !msg; }
+    function clearMessages() { errorEl.hidden = true; notice(""); }
+
+    function factsSummary(f) {
+      if (!f) return "";
+      const parts = [`Average <b>${esc(f.average_percent)}%</b>`];
+      if (f.previous) parts.push(`${esc(f.previous.trend)} ${f.previous.change_points >= 0 ? "+" : ""}${esc(f.previous.change_points)} pts vs ${esc(f.previous.exam)}`);
+      if (f.attendance) parts.push(`attendance ${esc(f.attendance.percent)}%`);
+      if (f.homework) parts.push(`homework ${esc(f.homework.percent)}%`);
+      if (f.strongest_subjects?.length) parts.push(`strong: ${esc(f.strongest_subjects.join(", "))}`);
+      if (f.weakest_subjects?.length) parts.push(`needs work: ${esc(f.weakest_subjects.join(", "))}`);
+      return parts.join(" · ");
+    }
+
+    function card(r) {
+      const status = r.status || "none";
+      const editable = r.status === "draft" || r.status === "rejected";
+      const text = r.final_text ?? r.ai_draft ?? "";
+      return `
+        <article class="card comment status-${esc(status)}" data-id="${esc(r.comment_id || "")}" data-student="${esc(r.student_id)}">
+          <div class="row-between">
+            <div><strong>${esc(r.roll_no ?? "")}. ${esc(r.student_name)}</strong> <span class="muted small">${esc(r.student_code)}</span></div>
+            <span class="badge status-badge-${esc(status)}">${esc(status === "none" ? "no draft" : status)}</span>
+          </div>
+          <p class="small facts">${factsSummary(r.facts)}</p>
+          ${r.comment_id ? `
+            <textarea rows="3" maxlength="1000" ${editable ? "" : "readonly"}>${esc(text)}</textarea>
+            ${r.final_text && r.ai_draft && r.final_text !== r.ai_draft && editable
+              ? `<p class="muted small">Edited by teacher. AI draft: “${esc(r.ai_draft)}”</p>` : ""}
+            <div class="actions">
+              ${editable ? `
+                <button data-act="approve">Approve</button>
+                <button data-act="save" class="secondary">Save edit</button>
+                ${r.status === "draft" ? `<button data-act="reject" class="secondary">Reject</button>` : ""}
+                <button data-act="regenerate" class="secondary">Regenerate</button>` : `
+                <span class="muted small">${r.printed_at ? "Printed " + esc(new Date(r.printed_at).toLocaleString())
+                  : "Approved " + esc(new Date(r.approved_at).toLocaleString())} · locked</span>`}
+            </div>` : `
+            <div class="actions"><button data-act="generate-one" class="secondary">Generate draft</button></div>`}
+        </article>`;
+    }
+
+    function render() {
+      listEl.innerHTML = rows.map(card).join("") || `<p class="muted">No students in this class.</p>`;
+      const count = (s) => rows.filter((r) => r.status === s).length;
+      document.getElementById("summary").textContent =
+        `${rows.length} students · ${count("draft")} draft · ${count("rejected")} rejected · ` +
+        `${count("approved")} approved · ${count("printed")} printed`;
+    }
+
+    async function loadComments() {
+      clearMessages();
+      if (!classEl.value || !examEl.value) { rows = []; render(); return; }
+      try {
+        rows = await api(`/api/report-cards?class_id=${encodeURIComponent(classEl.value)}&exam_id=${encodeURIComponent(examEl.value)}`);
+        render();
+      } catch (err) { showError(errorEl, err); }
+    }
+
+    async function loadExams() {
+      examEl.innerHTML = "";
+      if (!classEl.value) return;
+      const exams = await api(`/api/report-cards/exams?class_id=${encodeURIComponent(classEl.value)}`);
+      for (const e of exams) {
+        const o = document.createElement("option");
+        o.value = e.id;
+        o.textContent = `${e.name} (${e.academic_year})`;
+        examEl.appendChild(o);
+      }
+      await loadComments();
+    }
+
+    async function generate(studentIds) {
+      clearMessages();
+      const btn = document.getElementById("generate-btn");
+      btn.disabled = true;
+      btn.textContent = "Generating…";
+      try {
+        const out = await api("/api/report-cards/generate", {
+          method: "POST",
+          body: { class_id: classEl.value, exam_id: examEl.value, language: langEl.value,
+                  ...(studentIds ? { student_ids: studentIds } : {}) },
+        });
+        const reasons = out.items.filter((i) => i.outcome !== "generated")
+          .map((i) => `${i.student_name}: ${i.reason}`);
+        await loadComments(); // clears messages, so show the summary after it
+        notice(`Generated ${out.generated}, skipped ${out.skipped}, failed ${out.failed}.` +
+          (reasons.length ? " " + reasons.join("; ") : ""));
+      } catch (err) { showError(errorEl, err); }
+      finally { btn.disabled = false; btn.textContent = "Generate drafts for class"; }
+    }
+
+    listEl.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const art = btn.closest("article");
+      const id = art.dataset.id;
+      const text = art.querySelector("textarea")?.value.trim();
+      clearMessages();
+      btn.disabled = true;
+      try {
+        let updated = null;
+        switch (btn.dataset.act) {
+          case "generate-one":
+            await generate([art.dataset.student]);
+            return;
+          case "approve":
+            updated = await api(`/api/report-cards/${id}/approve`, { method: "POST", body: { final_text: text } });
+            break;
+          case "save":
+            updated = await api(`/api/report-cards/${id}`, { method: "PATCH", body: { final_text: text } });
+            notice("Saved.");
+            break;
+          case "reject":
+            updated = await api(`/api/report-cards/${id}/reject`, { method: "POST" });
+            break;
+          case "regenerate":
+            btn.textContent = "Regenerating…";
+            updated = await api(`/api/report-cards/${id}/regenerate`, { method: "POST", body: { language: langEl.value } });
+            break;
+        }
+        if (updated) {
+          rows = rows.map((r) => (r.student_id === updated.student_id ? updated : r));
+          render();
+        }
+      } catch (err) { showError(errorEl, err); btn.disabled = false; }
+    });
+
+    document.getElementById("generate-btn").addEventListener("click", () => generate(null));
+    document.getElementById("print-btn").addEventListener("click", () => {
+      const q = new URLSearchParams({ class_id: classEl.value, exam_id: examEl.value });
+      window.open(`/pages/report-cards-print.html?${q}`, "_blank", "noopener");
+    });
+    classEl.addEventListener("change", () => loadExams().catch((err) => showError(errorEl, err)));
+    examEl.addEventListener("change", loadComments);
+
+    (async () => {
+      await requireLogin();
+      try {
+        await loadMe();
+        const classes = await api("/api/report-cards/classes");
+        for (const c of classes) {
+          const o = document.createElement("option");
+          o.value = c.id;
+          o.textContent = `${c.label} (${c.academic_year})`;
+          classEl.appendChild(o);
+        }
+        if (!classes.length) { notice("You are not assigned to any class."); return; }
+        await loadExams();
+      } catch (err) { showError(errorEl, err); }
+    })();
+  </script>
+</body>
+</html>

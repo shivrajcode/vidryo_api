@@ -3,34 +3,96 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vidyro — AI layer</title>
+  <title>Vidyro — AI playground</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <header class="topbar">
     <a href="/dashboard.html"><strong>Vidyro</strong></a>
-    <span class="muted">AI layer</span>
+    <span class="muted">AI playground</span>
+    <span id="who" class="muted"></span>
     <button class="link" onclick="logout()">Sign out</button>
   </header>
 
   <main class="container">
-    <h2>AI layer (example module page)</h2>
-    <p class="muted">Copy this file to start your own module page.</p>
-    <pre id="out" class="card">Loading…</pre>
+    <h2>AI gateway playground</h2>
+    <p class="muted">
+      Every request goes through the gateway: permission → rules → limits → name masking → AI → log.
+      Try "namaste" (answered by a rule, no AI) and a sentence with a student's name (masked before AI).
+    </p>
+
+    <form id="run-form" class="card form-grid">
+      <label>Tool
+        <select name="tool_key" id="tool" required></select>
+      </label>
+      <label class="span-2">Prompt
+        <textarea name="prompt" rows="4" maxlength="8000" required
+          placeholder="Write one encouraging sentence for Aarav Shrestha who improved in Mathematics."></textarea>
+      </label>
+      <div><button type="submit" id="run-btn">Run</button></div>
+    </form>
+
+    <p id="error" class="error" hidden></p>
+
+    <section id="result" class="card" hidden>
+      <div class="badges" id="meta"></div>
+      <p id="answer" class="answer"></p>
+    </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
   <script>
+    const form = document.getElementById("run-form");
+    const errorEl = document.getElementById("error");
+    const runBtn = document.getElementById("run-btn");
+
     (async () => {
       await requireLogin();
-      const out = document.getElementById("out");
       try {
-        out.textContent = JSON.stringify(await api("/api/ai/"), null, 2);
+        await loadMe();
+        const tools = await api("/api/ai/tools");
+        const select = document.getElementById("tool");
+        for (const t of tools) {
+          const opt = document.createElement("option");
+          opt.value = t.key;
+          opt.textContent = `${t.name} (${t.key}, max route: ${t.max_route})`;
+          if (t.key === "ai_playground") opt.selected = true;
+          select.appendChild(opt);
+        }
+        if (!tools.length) showError(errorEl, new Error("Your role cannot use any AI tool."));
       } catch (err) {
-        out.textContent = err.message;
+        showError(errorEl, err);
       }
     })();
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      runBtn.disabled = true;
+      runBtn.textContent = "Running…";
+      try {
+        const r = await api("/api/ai/run", {
+          method: "POST",
+          body: { tool_key: form.tool_key.value, prompt: form.prompt.value },
+        });
+        document.getElementById("answer").textContent = r.text;
+        document.getElementById("meta").innerHTML = [
+          `<span class="badge route-${esc(r.route)}">${esc(r.route)}</span>`,
+          r.model ? `<span class="badge">${esc(r.model)}</span>` : "",
+          `<span class="badge">${r.input_tokens} in / ${r.output_tokens} out tokens</span>`,
+          `<span class="badge">$${esc(r.cost_usd)}</span>`,
+          `<span class="badge">${r.latency_ms} ms</span>`,
+          r.limit_warning ? `<span class="badge warn">near usage limit</span>` : "",
+        ].join(" ");
+        document.getElementById("result").hidden = false;
+      } catch (err) {
+        showError(errorEl, err);
+      } finally {
+        runBtn.disabled = false;
+        runBtn.textContent = "Run";
+      }
+    });
   </script>
 </body>
 </html>
