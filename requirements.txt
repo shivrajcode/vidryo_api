@@ -1,5 +1,6 @@
 fastapi[standard]>=0.168,<1
 supabase>=2.34,<3
+openai>=3.68,<4
 pydantic-settings>=2.16,<3
 
 # dev / tests
