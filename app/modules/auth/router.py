@@ -1,10 +1,10 @@
-
-"""Vidyro user login using Supabase Authentication."""
+"""Vidyro authentication using Supabase Authentication."""
 
 import logging
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, EmailStr
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, EmailStr, Field
+
 from supabase import create_async_client
 
 from app.core.config import get_settings
@@ -19,6 +19,11 @@ class LoginRequest(BaseModel):
     password: str
 
 
+# class RefreshRequest(BaseModel):
+#     refresh_token: str
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
 class LoginResponse(BaseModel):
     access_token: str
     refresh_token: str
@@ -29,68 +34,12 @@ class LoginResponse(BaseModel):
     full_name: str
 
 
-# @router.post("/login", response_model=LoginResponse)
-# async def login(request: LoginRequest):
-#     """Authenticate a user and return their Vidyro profile and tokens."""
+class RefreshResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
 
-#     settings = get_settings()
-
-#     try:
-#         auth_client = await create_async_client(
-#             settings.supabase_url,
-#             settings.supabase_publishable_key,
-#         )
-
-#         auth_result = await auth_client.auth.sign_in_with_password(
-#             {
-#                 "email": str(request.email),
-#                 "password": request.password,
-#             }
-#         )
-
-#         session = auth_result.session
-
-#         if session is None:
-#             raise HTTPException(
-#                 status_code=status.HTTP_401_UNAUTHORIZED,
-#                 detail="Invalid email or password",
-#             )
-
-#         sb = get_supabase()
-
-#         profile_result = await (
-#             sb.table("profiles")
-#             .select("id, role, full_name")
-#             .eq("id", str(session.user.id))
-#             .maybe_single()
-#             .execute()
-#         )
-
-#         profile = profile_result.data
-
-#         if not profile:
-#             raise HTTPException(
-#                 status_code=status.HTTP_403_FORBIDDEN,
-#                 detail="This account has no Vidyro profile",
-#             )
-
-#         return LoginResponse(
-#             access_token=session.access_token,
-#             refresh_token=session.refresh_token,
-#             expires_in=session.expires_in,
-#             user_id=profile["id"],
-#             role=profile["role"],
-#             full_name=profile["full_name"],
-#         )
-
-#     except HTTPException:
-#         raise
-#     except Exception:
-#         logger.exception("Vidyro login failed")
-#         raise HTTPException(
-#             status_code=status.HTTP_401_UNAUTHORIZED,
-#             detail="Login failed. Check your email and password.",
-#         )
 
 @router.post("/login", response_model=LoginResponse)
 async def login(request: LoginRequest):
@@ -98,7 +47,6 @@ async def login(request: LoginRequest):
 
     settings = get_settings()
 
-    # Step 1: Create the Supabase authentication client.
     try:
         auth_client = await create_async_client(
             settings.supabase_url,
@@ -111,7 +59,6 @@ async def login(request: LoginRequest):
             detail="Authentication service is temporarily unavailable",
         )
 
-    # Step 2: Verify the user's email and password.
     try:
         auth_result = await auth_client.auth.sign_in_with_password(
             {
@@ -120,10 +67,10 @@ async def login(request: LoginRequest):
             }
         )
     except Exception:
-        logger.exception("Supabase rejected or could not process the login")
+        logger.exception("Supabase authentication failed")
         raise HTTPException(
             status_code=401,
-            detail="Supabase authentication failed. Check the server log.",
+            detail="Invalid email or password",
         )
 
     session = auth_result.session
@@ -134,7 +81,6 @@ async def login(request: LoginRequest):
             detail="Supabase did not return a login session",
         )
 
-    # Step 3: Retrieve the Vidyro profile.
     try:
         sb = get_supabase()
 
@@ -142,23 +88,28 @@ async def login(request: LoginRequest):
             sb.table("profiles")
             .select("id, role, full_name")
             .eq("id", str(session.user.id))
-            .maybe_single()
+            .limit(1)
             .execute()
         )
 
-        profile = profile_result.data
+        profiles = profile_result.data if profile_result else []
+
+        if not profiles:
+            raise HTTPException(
+                status_code=403,
+                detail="No Vidyro profile for this account",
+            )
+
+        profile = profiles[0]
+
+    except HTTPException:
+        raise
 
     except Exception:
-        logger.exception("Supabase login succeeded, but profile lookup failed")
+        logger.exception("Supabase profile lookup failed")
         raise HTTPException(
             status_code=503,
             detail="Login succeeded, but the Vidyro profile could not be retrieved",
-        )
-
-    if not profile:
-        raise HTTPException(
-            status_code=403,
-            detail="This account has no Vidyro profile",
         )
 
     return LoginResponse(
@@ -170,3 +121,69 @@ async def login(request: LoginRequest):
         full_name=profile["full_name"],
     )
 
+
+@router.post("/refresh", response_model=RefreshResponse)
+async def refresh_access_token(request: RefreshRequest):
+    """Refresh an expired or expiring Supabase access token."""
+
+    settings = get_settings()
+
+    try:
+        auth_client = await create_async_client(
+            settings.supabase_url,
+            settings.supabase_publishable_key,
+        )
+
+        auth_result = await auth_client.auth.refresh_session(
+            request.refresh_token
+        )
+
+    except Exception:
+        logger.exception("Supabase token refresh failed")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired refresh token",
+        )
+
+    session = auth_result.session
+
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase did not return a refreshed session",
+        )
+
+    try:
+        sb = get_supabase()
+
+        profile_result = await (
+            sb.table("profiles")
+            .select("id")
+            .eq("id", str(session.user.id))
+            .limit(1)
+            .execute()
+        )
+
+        profiles = profile_result.data if profile_result else []
+
+        if not profiles:
+            raise HTTPException(
+                status_code=403,
+                detail="No Vidyro profile for this account",
+            )
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Profile verification during token refresh failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to verify the Vidyro profile",
+        )
+
+    return RefreshResponse(
+        access_token=session.access_token,
+        refresh_token=session.refresh_token,
+        expires_in=session.expires_in,
+    )
