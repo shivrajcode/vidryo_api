@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.core.auth import CurrentUser
 from app.core.config import get_settings
+from app.core.demo import DEMO_ACCOUNTS
 
 router = APIRouter(tags=["System"])
 
@@ -13,9 +14,19 @@ async def health() -> dict:
 
 @router.get("/config")
 async def public_config() -> dict:
-    """Public values the frontend needs to log in. Never return the secret key here."""
+    """Public values the frontend needs to log in. Never return the secret key here.
+
+    Demo accounts (for the one-click login buttons) are included only when
+    APP_ENV=local and DEMO_PASSWORD is set, so they can never leak to production.
+    """
     s = get_settings()
-    return {"supabase_url": s.supabase_url, "supabase_publishable_key": s.supabase_publishable_key}
+    body: dict = {"supabase_url": s.supabase_url, "supabase_publishable_key": s.supabase_publishable_key}
+    if s.is_local and s.demo_password is not None:
+        body["demo"] = {
+            "password": s.demo_password.get_secret_value(),
+            "accounts": [{"email": a.email, "label": a.label} for a in DEMO_ACCOUNTS],
+        }
+    return body
 
 
 @router.get("/me")

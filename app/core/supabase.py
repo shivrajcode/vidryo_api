@@ -16,7 +16,9 @@ _client: AsyncClient | None = None
 async def init_supabase() -> AsyncClient:
     global _client
     settings = get_settings()
-    _client = await create_async_client(settings.supabase_url, settings.supabase_secret_key)
+    _client = await create_async_client(
+        settings.supabase_url, settings.supabase_secret_key.get_secret_value()
+    )
     return _client
 
 

@@ -15,26 +15,43 @@
 
   <main class="container">
     <h2>Modules</h2>
-    <p class="muted">Each intern adds their demo page under <code>frontend/pages/</code> and links it here.</p>
-    <ul class="modules">
-      <li><a href="/pages/ai-layer.html">AI layer, cost meter &amp; report-card comments</a> <span class="muted">— Shivraj</span></li>
-      <li><span>Parent &amp; student assistant, notifications</span> <span class="muted">— Samir</span></li>
-      <li><span>Transport, reception, library, canteen</span> <span class="muted">— Anuj</span></li>
-      <li><span>Finance &amp; HR drafts</span> <span class="muted">— Rojesh</span></li>
-      <li><span>Monitoring &amp; test runner</span> <span class="muted">— Raj Krishna</span></li>
-    </ul>
+    <p class="muted">Only the modules your role can use are shown as links.</p>
+    <ul class="modules" id="modules"></ul>
+    <p id="error" class="error" hidden></p>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
   <script>
+    // href = null means the module has no page yet.
+    const MODULES = [
+      { title: "AI playground", owner: "Shivraj", href: "/pages/ai-layer.html",
+        roles: ["super_admin", "school_admin", "teacher"] },
+      { title: "AI cost meter & limits", owner: "Shivraj", href: "/pages/cost-meter.html",
+        roles: ["super_admin", "school_admin"] },
+      { title: "Report-card comments", owner: "Shivraj", href: "/pages/report-cards.html",
+        roles: ["super_admin", "school_admin", "teacher"] },
+      { title: "Parent & student assistant, notifications", owner: "Samir", href: null, roles: [] },
+      { title: "Transport, reception, library, canteen", owner: "Anuj", href: null, roles: [] },
+      { title: "Finance & HR drafts", owner: "Rojesh", href: null, roles: [] },
+      { title: "Monitoring & test runner", owner: "Raj Krishna", href: null, roles: [] },
+    ];
+
     (async () => {
       await requireLogin();
       try {
-        const me = await api("/api/me");
-        document.getElementById("who").textContent = `${me.full_name} · ${me.role}`;
+        const me = await loadMe();
+        const list = document.getElementById("modules");
+        for (const m of MODULES) {
+          const li = document.createElement("li");
+          const canUse = m.href && m.roles.includes(me.role);
+          li.innerHTML = canUse
+            ? `<a href="${esc(m.href)}">${esc(m.title)}</a> <span class="muted">— ${esc(m.owner)}</span>`
+            : `<span class="muted">${esc(m.title)} — ${esc(m.owner)}${m.href ? "" : " (coming soon)"}</span>`;
+          list.appendChild(li);
+        }
       } catch (err) {
-        document.getElementById("who").textContent = err.message;
+        showError(document.getElementById("error"), err);
       }
     })();
   </script>
