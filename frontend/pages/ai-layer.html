@@ -7,92 +7,162 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <a href="/dashboard.html"><strong>Vidyro</strong></a>
-    <span class="muted">AI playground</span>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
+  <main id="page" class="page-chat">
+    <section class="chat">
+      <header class="chat-head">
+        <div class="chat-title">
+          <span class="chat-avatar bot" aria-hidden="true">AI</span>
+          <div>
+            <strong>Vidyro AI gateway</strong>
+            <span class="muted small">Permission → rules → limits → name masking → AI → log</span>
+          </div>
+        </div>
+        <div class="chat-controls">
+          <label class="inline small muted" for="tool">Tool</label>
+          <select id="tool" aria-label="Tool"></select>
+          <button type="button" class="btn-ghost" id="clear-btn" title="Clear conversation">Clear</button>
+        </div>
+      </header>
 
-  <main class="container">
-    <h2>AI gateway playground</h2>
-    <p class="muted">
-      Every request goes through the gateway: permission → rules → limits → name masking → AI → log.
-      Try "namaste" (answered by a rule, no AI) and a sentence with a student's name (masked before AI).
-    </p>
+      <div class="chat-body" id="messages" aria-live="polite">
+        <div class="chat-empty" id="empty">
+          <span class="chat-avatar bot big" aria-hidden="true">AI</span>
+          <h3>Try the AI gateway</h3>
+          <p class="muted">Each message is answered on its own and logged with its route, tokens and cost.
+            Student names are masked before anything reaches the AI.</p>
+          <div class="suggestions" id="suggestions"></div>
+        </div>
+      </div>
 
-    <form id="run-form" class="card form-grid">
-      <label>Tool
-        <select name="tool_key" id="tool" required></select>
-      </label>
-      <label class="span-2">Prompt
-        <textarea name="prompt" rows="4" maxlength="8000" required
-          placeholder="Write one encouraging sentence for Aarav Shrestha who improved in Mathematics."></textarea>
-      </label>
-      <div><button type="submit" id="run-btn">Run</button></div>
-    </form>
-
-    <p id="error" class="error" hidden></p>
-
-    <section id="result" class="card" hidden>
-      <div class="badges" id="meta"></div>
-      <p id="answer" class="answer"></p>
+      <form class="composer" id="composer">
+        <textarea id="prompt" rows="1" maxlength="8000" required
+          placeholder="Type a message… (Enter to send, Shift+Enter for a new line)"></textarea>
+        <button type="submit" class="send-btn" id="send-btn" aria-label="Send">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
     </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
   <script>
-    const form = document.getElementById("run-form");
-    const errorEl = document.getElementById("error");
-    const runBtn = document.getElementById("run-btn");
+    const SUGGESTIONS = [
+      "namaste",
+      "Write one encouraging sentence for Aarav Shrestha who improved in Mathematics.",
+      "Give three tips for parents to help children revise for exams.",
+    ];
+
+    const messagesEl = document.getElementById("messages");
+    const emptyEl = document.getElementById("empty");
+    const form = document.getElementById("composer");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send-btn");
+    const toolEl = document.getElementById("tool");
+    let me = null;
+
+    const ROUTE_LABEL = { ai: "AI", rule_based: "Rule (no AI cost)", no_ai: "No AI" };
+
+    function scrollDown() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+    function addMessage(who, text, metaHtml = "", extraClass = "") {
+      emptyEl.hidden = true;
+      const row = document.createElement("div");
+      row.className = `msg ${who} ${extraClass}`;
+      const avatar = who === "user"
+        ? `<span class="chat-avatar user">${esc(initials(me ? me.full_name : ""))}</span>`
+        : `<span class="chat-avatar bot">AI</span>`;
+      row.innerHTML = `${avatar}<div class="msg-col"><div class="bubble"></div>${metaHtml ? `<div class="msg-meta">${metaHtml}</div>` : ""}</div>`;
+      const bubble = row.querySelector(".bubble");
+      if (who === "bot" && !extraClass) {
+        // Escape first, then allow **bold** only: AI text is never trusted as HTML.
+        bubble.innerHTML = esc(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      } else {
+        bubble.textContent = text;
+      }
+      messagesEl.appendChild(row);
+      scrollDown();
+      return row;
+    }
+
+    function addTyping() {
+      const row = addMessage("bot", "", "", "typing");
+      row.querySelector(".bubble").innerHTML = "<span></span><span></span><span></span>";
+      return row;
+    }
+
+    function metaFor(r) {
+      return [
+        `<span class="badge route-${esc(r.route)}">${esc(ROUTE_LABEL[r.route] || r.route)}</span>`,
+        r.model ? `<span class="badge">${esc(r.model.split("/").pop())}</span>` : "",
+        `<span class="badge">${r.input_tokens} in · ${r.output_tokens} out</span>`,
+        `<span class="badge">${Number(r.cost_usd) ? "$" + Number(r.cost_usd).toFixed(6).replace(/0+$/, "") : "free"}</span>`,
+        `<span class="badge">${r.latency_ms} ms</span>`,
+        r.limit_warning ? `<span class="badge warn">near usage limit</span>` : "",
+      ].join("");
+    }
+
+    function autoGrow() {
+      promptEl.style.height = "auto";
+      promptEl.style.height = Math.min(promptEl.scrollHeight, 180) + "px";
+    }
+
+    async function send(text) {
+      text = text.trim();
+      if (!text || sendBtn.disabled) return;
+      addMessage("user", text);
+      promptEl.value = "";
+      autoGrow();
+      sendBtn.disabled = true;
+      const typing = addTyping();
+      try {
+        const r = await api("/api/ai/run", { method: "POST", body: { tool_key: toolEl.value, prompt: text } });
+        typing.remove();
+        addMessage("bot", r.text, metaFor(r));
+      } catch (err) {
+        typing.remove();
+        addMessage("bot", err.message || String(err), `<span class="badge danger">not answered</span>`, "error");
+      } finally {
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    }
+
+    form.addEventListener("submit", (e) => { e.preventDefault(); send(promptEl.value); });
+    promptEl.addEventListener("input", autoGrow);
+    promptEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(promptEl.value); }
+    });
+    document.getElementById("clear-btn").addEventListener("click", () => {
+      messagesEl.querySelectorAll(".msg").forEach((m) => m.remove());
+      emptyEl.hidden = false;
+      promptEl.focus();
+    });
+
+    document.getElementById("suggestions").innerHTML = SUGGESTIONS.map((s) =>
+      `<button type="button" class="suggestion">${esc(s)}</button>`).join("");
+    document.getElementById("suggestions").addEventListener("click", (e) => {
+      const b = e.target.closest(".suggestion");
+      if (b) send(b.textContent);
+    });
 
     (async () => {
-      await requireLogin();
       try {
-        await loadMe();
+        me = await initPage("playground", "AI playground");
         const tools = await api("/api/ai/tools");
-        const select = document.getElementById("tool");
-        for (const t of tools) {
-          const opt = document.createElement("option");
-          opt.value = t.key;
-          opt.textContent = `${t.name} (${t.key}, max route: ${t.max_route})`;
-          if (t.key === "ai_playground") opt.selected = true;
-          select.appendChild(opt);
+        toolEl.innerHTML = tools.map((t) =>
+          `<option value="${esc(t.key)}" ${t.key === "ai_playground" ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+        if (!tools.length) {
+          addMessage("bot", "Your role cannot use any AI tool.", "", "error");
+          sendBtn.disabled = true;
         }
-        if (!tools.length) showError(errorEl, new Error("Your role cannot use any AI tool."));
+        promptEl.focus();
       } catch (err) {
-        showError(errorEl, err);
+        addMessage("bot", err.message || String(err), "", "error");
       }
     })();
-
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      errorEl.hidden = true;
-      runBtn.disabled = true;
-      runBtn.textContent = "Running…";
-      try {
-        const r = await api("/api/ai/run", {
-          method: "POST",
-          body: { tool_key: form.tool_key.value, prompt: form.prompt.value },
-        });
-        document.getElementById("answer").textContent = r.text;
-        document.getElementById("meta").innerHTML = [
-          `<span class="badge route-${esc(r.route)}">${esc(r.route)}</span>`,
-          r.model ? `<span class="badge">${esc(r.model)}</span>` : "",
-          `<span class="badge">${r.input_tokens} in / ${r.output_tokens} out tokens</span>`,
-          `<span class="badge">$${esc(r.cost_usd)}</span>`,
-          `<span class="badge">${r.latency_ms} ms</span>`,
-          r.limit_warning ? `<span class="badge warn">near usage limit</span>` : "",
-        ].join(" ");
-        document.getElementById("result").hidden = false;
-      } catch (err) {
-        showError(errorEl, err);
-      } finally {
-        runBtn.disabled = false;
-        runBtn.textContent = "Run";
-      }
-    });
   </script>
 </body>
 </html>
