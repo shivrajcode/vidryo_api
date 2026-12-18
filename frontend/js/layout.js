@@ -41,7 +41,7 @@ const NAV = [
   { id: "report-cards", label: "Report cards", href: "/pages/report-cards.html", icon: "doc",
     roles: ["super_admin", "school_admin", "teacher"] },
   { id: "playground", label: "AI playground", href: "/pages/ai-layer.html", icon: "spark",
-    roles: ["super_admin", "school_admin", "teacher"] },
+    roles: ["super_admin"] },
   { id: "cost-meter", label: "AI cost meter", href: "/pages/cost-meter.html", icon: "gauge",
     roles: ["super_admin", "school_admin"] },
 ];

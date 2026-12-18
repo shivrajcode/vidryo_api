@@ -47,7 +47,7 @@
       { title: "Report-card comments", desc: "Facts by code, wording by AI, teacher approval before printing.",
         href: "/pages/report-cards.html", icon: "doc", roles: ["super_admin", "school_admin", "teacher"] },
       { title: "AI playground", desc: "Try the AI gateway: routing, name masking, tokens and cost.",
-        href: "/pages/ai-layer.html", icon: "spark", roles: ["super_admin", "school_admin", "teacher"] },
+        href: "/pages/ai-layer.html", icon: "spark", roles: ["super_admin"] },
       { title: "AI cost meter", desc: "Usage and limits per school; block AI when a limit is reached.",
         href: "/pages/cost-meter.html", icon: "gauge", roles: ADMIN },
       { title: "Parent & student assistant", desc: "Attendance, fees, homework and notices in EN / NE.",
@@ -101,8 +101,7 @@
       if (["teacher", "school_admin", "super_admin"].includes(me.role))
         actions.push(["/pages/report-cards.html", "Write report-card comments", "doc"]);
       if (ADMIN.includes(me.role)) actions.push(["/pages/cost-meter.html", "Check AI usage", "gauge"]);
-      if (["teacher", "school_admin", "super_admin"].includes(me.role))
-        actions.push(["/pages/ai-layer.html", "Try the AI gateway", "spark"]);
+      if (me.role === "super_admin") actions.push(["/pages/ai-layer.html", "Try the AI gateway", "spark"]);
       document.getElementById("quick-actions").innerHTML = actions.map(([href, label, ic], i) =>
         `<a class="btn ${i ? "btn-secondary" : ""}" href="${href}">${icon(ic)}<span>${esc(label)}</span></a>`).join("");
     }
