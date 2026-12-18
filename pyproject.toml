@@ -1,7 +1,0 @@
-# Vercel settings only. Dependencies stay in requirements.txt.
-
-# Serve frontend/ (mounted with StaticFiles in app/main.py) from Vercel's CDN,
-# even though the app has HTTP middleware. Pages then load from the edge
-# instead of waking the Python function.
-[tool.vercel.fastapi.static]
-cdn = true
