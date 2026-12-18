@@ -2,6 +2,8 @@
 Read-only, limited by role and staff department.
 Owner: Anuj
 """
+from pydantic import BaseModel, Field
+
 from datetime import timedelta
 
 from datetime import date, datetime, time
@@ -988,7 +990,7 @@ async def get_reception_pickup_events(
     user: CurrentUser,
     school_id: SchoolContext,
 ):
-    """Return school-scoped pickup events for Reception and administrators."""
+    """Return school-scoped pickup events with student release status."""
 
     if user.role not in {"staff", "school_admin", "super_admin"}:
         raise HTTPException(
@@ -1002,6 +1004,7 @@ async def get_reception_pickup_events(
     sb = get_supabase()
 
     try:
+        # 1. Retrieve the latest pickup attempts.
         events_result = await (
             sb.table("pickup_events")
             .select(
@@ -1024,18 +1027,55 @@ async def get_reception_pickup_events(
                 "count": 0,
             }
 
+        # 2. Collect student and pickup event IDs.
         student_ids = list({
             event["student_id"]
             for event in events
             if event.get("student_id")
         })
 
-        recorder_ids = list({
+        event_ids = list({
+            event["id"]
+            for event in events
+            if event.get("id")
+        })
+
+        # 3. Retrieve student release records for these attempts.
+        releases_result = await (
+            sb.table("pickup_releases")
+            .select(
+                "pickup_event_id, released_at, released_by"
+            )
+            .eq("school_id", str(school_id))
+            .in_("pickup_event_id", event_ids)
+            .execute()
+        ) if event_ids else None
+
+        releases = (
+            releases_result.data or []
+        ) if releases_result else []
+
+        releases_by_event = {
+            release["pickup_event_id"]: release
+            for release in releases
+        }
+
+        # 4. Collect pickup recorder and release staff IDs.
+        recorder_ids = {
             event["recorded_by"]
             for event in events
             if event.get("recorded_by")
-        })
+        }
 
+        release_staff_ids = {
+            release["released_by"]
+            for release in releases
+            if release.get("released_by")
+        }
+
+        profile_ids = list(recorder_ids | release_staff_ids)
+
+        # 5. Retrieve student names and codes.
         students_result = await (
             sb.table("students")
             .select("id, full_name, student_code")
@@ -1044,12 +1084,13 @@ async def get_reception_pickup_events(
             .execute()
         ) if student_ids else None
 
+        # 6. Retrieve names of recording and releasing staff.
         profiles_result = await (
             sb.table("profiles")
             .select("id, full_name")
-            .in_("id", recorder_ids)
+            .in_("id", profile_ids)
             .execute()
-        ) if recorder_ids else None
+        ) if profile_ids else None
 
         students = {
             row["id"]: row
@@ -1061,17 +1102,34 @@ async def get_reception_pickup_events(
             for row in (profiles_result.data or [])
         } if profiles_result else {}
 
+        # 7. Combine pickup attempts with their release status.
         response_events = []
 
         for event in events:
             student = students.get(event["student_id"], {})
             recorder = profiles.get(event.get("recorded_by"), {})
+            release = releases_by_event.get(event["id"])
+
+            release_staff = (
+                profiles.get(release.get("released_by"), {})
+                if release
+                else {}
+            )
 
             response_events.append({
                 **event,
                 "student_name": student.get("full_name"),
                 "student_code": student.get("student_code"),
                 "recorded_by_name": recorder.get("full_name"),
+                "release_status": (
+                    "released" if release else "not_released"
+                ),
+                "released_at": (
+                    release.get("released_at") if release else None
+                ),
+                "released_by_name": (
+                    release_staff.get("full_name") if release else None
+                ),
             })
 
         return {
@@ -1085,4 +1143,399 @@ async def get_reception_pickup_events(
         raise HTTPException(
             status_code=503,
             detail="Unable to retrieve Reception pickup events",
+        )
+
+
+class PickupEventCreate(BaseModel):
+    student_id: UUID
+    idempotency_key: UUID
+    picked_by_name: str = Field(min_length=1, max_length=200)
+    picked_by_phone: str | None = Field(default=None, max_length=30)
+
+class PickupReleaseCreate(BaseModel):
+    pickup_event_id: UUID
+    idempotency_key: UUID
+    verification_method: str = "in_person_identity_check"
+    verification_notes: str | None = Field(
+        default=None,
+        max_length=500,
+    )
+
+@router.post("/reception/pickup-events")
+async def create_reception_pickup_event(
+    request: PickupEventCreate,
+    user: CurrentUser,
+    school_id: SchoolContext,
+):
+    """Record a pickup attempt and flag unauthorized pickups."""
+
+    if user.role not in {"staff", "school_admin", "super_admin"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Your role cannot record pickup events",
+        )
+
+    if user.role == "staff":
+        await require_assistant_access(user, "reception")
+
+    sb = get_supabase()
+
+    try:
+        # 1. Verify the student belongs to the selected school.
+        student_result = await (
+            sb.table("students")
+            .select("id")
+            .eq("id", str(request.student_id))
+            .eq("school_id", str(school_id))
+            .limit(1)
+            .execute()
+        )
+
+        if not student_result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Student not found in the selected school",
+            )
+
+
+        # 2. Check whether this submission was already recorded.
+        existing_result = await (
+            sb.table("pickup_events")
+            .select("*")
+            .eq("school_id", str(school_id))
+            .eq("idempotency_key", str(request.idempotency_key))
+            .limit(1)
+            .execute()
+        )
+
+        if existing_result.data:
+            return {
+                "assistant": "reception",
+                "message": "Pickup attempt was already recorded",
+                "event": existing_result.data[0],
+                "release_authorized": False,
+                "duplicate": True,
+            }
+        # 2. Find an active authorized pickup person.
+        authorized_result = await (
+            sb.table("authorized_pickups")
+            .select("id, person_name, phone")
+            .eq("school_id", str(school_id))
+            .eq("student_id", str(request.student_id))
+            .eq("is_active", True)
+            .execute()
+        )
+
+        submitted_name = request.picked_by_name.strip()
+        submitted_phone = (
+            request.picked_by_phone.strip()
+            if request.picked_by_phone
+            else None
+        )
+
+        if not submitted_name:
+            raise HTTPException(
+                status_code=422,
+                detail="Pickup person's name cannot be blank",
+            )
+
+        # 3. Match name and, when supplied, phone.
+        matching_pickup = None
+
+        for person in authorized_result.data or []:
+            name_matches = (
+                person["person_name"].strip().casefold()
+                == submitted_name.casefold()
+            )
+
+            phone_matches = (
+                submitted_phone is None
+                or person.get("phone") == submitted_phone
+            )
+
+            if name_matches and phone_matches:
+                matching_pickup = person
+                break
+
+        is_authorized = matching_pickup is not None
+        is_unusual = not is_authorized
+
+        # 4. Prepare the event using trusted backend values.
+        event_data = {
+            "school_id": str(school_id),
+            "idempotency_key": str(request.idempotency_key),
+            "student_id": str(request.student_id),
+            "picked_by_name": submitted_name,
+            "picked_by_phone": submitted_phone,
+            "authorized_pickup_id": (
+                matching_pickup["id"]
+                if matching_pickup
+                else None
+            ),
+            "is_authorized": is_authorized,
+            "is_unusual": is_unusual,
+            "flag_reason": (
+                None
+                if is_authorized
+                else "Pickup person is not on the active authorized pickup list"
+            ),
+            "recorded_by": str(user.id),
+        }
+
+        # 5. Save the pickup attempt.
+        try:
+            insert_result = await (
+                sb.table("pickup_events")
+                .insert(event_data)
+                .execute()
+            )
+
+        except Exception:
+            # A simultaneous request may have inserted the same key.
+            duplicate_result = await (
+                sb.table("pickup_events")
+                .select("*")
+                .eq("school_id", str(school_id))
+                .eq("idempotency_key", str(request.idempotency_key))
+                .limit(1)
+                .execute()
+            )
+
+            if duplicate_result.data:
+                return {
+                    "assistant": "reception",
+                    "message": "Pickup attempt was already recorded",
+                    "event": duplicate_result.data[0],
+                    "release_authorized": False,
+                    "duplicate": True,
+                }
+
+            raise
+
+        if not insert_result.data:
+            raise HTTPException(
+                status_code=500,
+                detail="Pickup event could not be recorded",
+            )
+
+        return {
+            "assistant": "reception",
+            "message": "Pickup attempt recorded",
+            "event": insert_result.data[0],
+            "release_authorized": False,
+            "duplicate": False,
+        }
+
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Unable to record Reception pickup event")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to record pickup event",
+        )
+
+
+
+@router.post("/reception/pickup-releases")
+async def create_reception_pickup_release(
+    request: PickupReleaseCreate,
+    user: CurrentUser,
+    school_id: SchoolContext,
+):
+    """Record an explicitly confirmed student handover."""
+
+    if user.role not in {"staff", "school_admin", "super_admin"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Your role cannot release students",
+        )
+
+    if user.role == "staff":
+        await require_assistant_access(user, "reception")
+
+    if request.verification_method != "in_person_identity_check":
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported verification method",
+        )
+
+    sb = get_supabase()
+
+    try:
+        # 1. Check whether this release request was already processed.
+        existing_result = await (
+            sb.table("pickup_releases")
+            .select("*")
+            .eq("school_id", str(school_id))
+            .eq("idempotency_key", str(request.idempotency_key))
+            .limit(1)
+            .execute()
+        )
+
+        if existing_result.data:
+            existing = existing_result.data[0]
+
+            if existing["pickup_event_id"] != str(request.pickup_event_id):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This idempotency key was used for another release",
+                )
+
+            return {
+                "assistant": "reception",
+                "message": "Student release was already recorded",
+                "release": existing,
+                "duplicate": True,
+            }
+
+        # 2. Retrieve the pickup event within the selected school.
+        event_result = await (
+            sb.table("pickup_events")
+            .select(
+                "id, school_id, student_id, picked_by_name, "
+                "picked_by_phone, authorized_pickup_id, "
+                "is_authorized, is_unusual"
+            )
+            .eq("id", str(request.pickup_event_id))
+            .eq("school_id", str(school_id))
+            .limit(1)
+            .execute()
+        )
+
+        if not event_result.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Pickup event not found in the selected school",
+            )
+
+        event = event_result.data[0]
+
+        # 3. Reject unauthorized or unusual pickup attempts.
+        if (
+            not event["is_authorized"]
+            or event["is_unusual"]
+            or not event.get("authorized_pickup_id")
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="This pickup attempt is not eligible for normal release",
+            )
+
+        # 4. Recheck the guardian authorization.
+        guardian_result = await (
+            sb.table("authorized_pickups")
+            .select("id, school_id, student_id, person_name, phone, is_active")
+            .eq("id", event["authorized_pickup_id"])
+            .eq("school_id", str(school_id))
+            .eq("student_id", event["student_id"])
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
+        )
+
+        if not guardian_result.data:
+            raise HTTPException(
+                status_code=403,
+                detail="Guardian authorization is no longer active",
+            )
+
+        guardian = guardian_result.data[0]
+
+        # 5. Confirm that the original pickup details still match.
+        if (
+            guardian["person_name"].strip().casefold()
+            != event["picked_by_name"].strip().casefold()
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Pickup person does not match the current authorized guardian record",
+            )
+
+        if (
+            event.get("picked_by_phone")
+            and guardian.get("phone")
+            and event["picked_by_phone"] != guardian["phone"]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Pickup phone does not match the authorized guardian record",
+            )
+
+        # 6. Prepare the actual handover audit record.
+        release_data = {
+            "school_id": str(school_id),
+            "pickup_event_id": event["id"],
+            "student_id": event["student_id"],
+            "authorized_pickup_id": guardian["id"],
+            "released_by": str(user.id),
+            "verification_method": request.verification_method,
+            "verification_notes": (
+                request.verification_notes.strip()
+                if request.verification_notes
+                else None
+            ),
+            "idempotency_key": str(request.idempotency_key),
+        }
+
+        # 7. Save the release, handling simultaneous duplicate requests.
+        try:
+            insert_result = await (
+                sb.table("pickup_releases")
+                .insert(release_data)
+                .execute()
+            )
+
+        except Exception:
+            # First check whether this event was already released.
+            released_result = await (
+                sb.table("pickup_releases")
+                .select("*")
+                .eq("school_id", str(school_id))
+                .eq("pickup_event_id", str(request.pickup_event_id))
+                .limit(1)
+                .execute()
+            )
+
+            if released_result.data:
+                existing = released_result.data[0]
+
+                if existing["idempotency_key"] == str(request.idempotency_key):
+                    return {
+                        "assistant": "reception",
+                        "message": "Student release was already recorded",
+                        "release": existing,
+                        "duplicate": True,
+                    }
+
+                raise HTTPException(
+                    status_code=409,
+                    detail="This pickup event has already been released",
+                )
+
+            raise
+
+        if not insert_result.data:
+            raise HTTPException(
+                status_code=500,
+                detail="Student release could not be recorded",
+            )
+
+        return {
+            "assistant": "reception",
+            "message": "Student handover recorded successfully",
+            "release": insert_result.data[0],
+            "duplicate": False,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        logger.exception("Unable to record Reception student release")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to record student release",
         )
