@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Finance & HR drafts</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .fh-hero {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 18px;
+      padding: 16px 18px;
+      border-radius: 12px;
+      background:
+        linear-gradient(135deg, rgba(41, 82, 204, 0.08), rgba(41, 82, 204, 0.02)),
+        #fff;
+      border: 1px solid var(--border);
+    }
+    .fh-hero h2 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+    .fh-lead {
+      margin: 0;
+      max-width: 64ch;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .fh-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .fh-grid { grid-template-columns: 1fr; }
+    }
+    .fh-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .fh-chips button {
+      background: #eef2ff;
+      color: var(--primary);
+      font-size: 13px;
+      border: 1px solid #d7def8;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .fh-chips button:hover { background: #e3e9ff; }
+    .fh-chips button.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .fh-ask textarea {
+      min-height: 96px;
+      margin-top: 6px;
+    }
+    .fh-reply {
+      white-space: pre-wrap;
+      line-height: 1.55;
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: #f3f6fb;
+      border: 1px solid var(--border);
+      min-height: 3.2em;
+    }
+    .fh-reply.kind-draft { background: #eef5ff; border-color: #cdd9fb; }
+    .fh-reply.kind-refused { background: #fdecec; border-color: #f3c0c0; color: var(--danger); }
+    .fh-reply.kind-answer { background: #eef8f0; border-color: #c6e6cb; }
+    .fh-worked {
+      list-style: none;
+      padding: 0;
+      margin: 12px 0 0;
+      display: grid;
+      gap: 6px;
+    }
+    .fh-worked li {
+      font-size: 13px;
+      font-family: ui-monospace, "Segoe UI Mono", Consolas, monospace;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .fh-draft {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fafbff;
+    }
+    .fh-draft.status-approved { border-color: #c6e6cb; background: #f3faf4; }
+    .fh-draft.status-rejected { border-color: #f3c0c0; background: #fff6f6; }
+    .fh-draft .totals {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .fh-empty {
+      color: var(--muted);
+      margin: 0;
+      padding: 8px 0;
+    }
+    .fh-section-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .fh-section-title h3 { margin: 0; }
+    .fh-panel { display: grid; gap: 16px; }
+  </style>
+</head>
+<body>
+  <main id="page">
+    <div class="fh-hero">
+      <h2>Draft-only Finance &amp; HR</h2>
+      <p class="fh-lead">
+        Money totals are calculated by code. The assistant only prepares drafts.
+        Nothing is sent or posted until a person agrees.
+      </p>
+    </div>
+
+    <div class="fh-chips" id="chips">
+      <button type="button" data-q="Show Grade 8 students with over 3 months overdue fees.">Fee dues</button>
+      <button type="button" data-q="Draft a fee reminder for 1–3 month overdue parents in Nepali.">Nepali reminder</button>
+      <button type="button" data-q="Draft a PV voucher for Rs 12500 electricity bill paid via eSewa today.">Voucher</button>
+      <button type="button" data-q="Match bank statement lines and suggest missing entries.">Bank match</button>
+      <button type="button" data-q="Check attendance and leave before preparing this month's payroll.">Pay check</button>
+      <button type="button" data-q="Suggest class cover for a teacher leave next week.">Leave cover</button>
+    </div>
+
+    <div class="fh-grid">
+      <div class="fh-panel">
+        <section class="card fh-ask">
+          <label>Ask
+            <textarea id="question" rows="3" placeholder="Ask about fees, reminders, vouchers, bank match, payroll or leave cover…"></textarea>
+          </label>
+          <div class="actions" style="margin-top:10px;">
+            <button id="ask-btn">Ask</button>
+            <button id="refresh-drafts" class="secondary" type="button">Refresh drafts</button>
+          </div>
+          <p id="error" class="error" hidden></p>
+          <p id="notice" class="notice" hidden style="margin-top:10px;"></p>
+        </section>
+
+        <section class="card">
+          <div class="fh-section-title">
+            <h3>Assistant reply</h3>
+            <span id="kind-badge" class="badge" hidden></span>
+          </div>
+          <div id="reply" class="fh-reply muted">Try a chip above, or type a question.</div>
+          <ul id="worked" class="fh-worked"></ul>
+          <p id="meta" class="muted small" style="margin-top:10px;"></p>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="fh-section-title">
+          <h3>Drafts waiting for a person</h3>
+          <span id="draft-count" class="badge">0</span>
+        </div>
+        <div id="drafts"><p class="fh-empty">No drafts yet.</p></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    const errorEl = document.getElementById("error");
+    const noticeEl = document.getElementById("notice");
+    const replyEl = document.getElementById("reply");
+    const workedEl = document.getElementById("worked");
+    const metaEl = document.getElementById("meta");
+    const draftsEl = document.getElementById("drafts");
+    const questionEl = document.getElementById("question");
+    const kindBadge = document.getElementById("kind-badge");
+    const draftCount = document.getElementById("draft-count");
+    const askBtn = document.getElementById("ask-btn");
+
+    function notice(msg) { noticeEl.textContent = msg; noticeEl.hidden = !msg; }
+    function clearMessages() { errorEl.hidden = true; notice(""); }
+
+    function prettyTotals(totals) {
+      if (!totals || typeof totals !== "object") return "No totals";
+      return Object.entries(totals)
+        .map(([k, v]) => `${k.replaceAll("_", " ")}: ${v}`)
+        .join(" · ");
+    }
+
+    function draftLabel(type) {
+      return ({
+        fee_reminder: "Fee reminder",
+        voucher: "Payment voucher",
+        bank_match: "Bank match",
+        substitute_cover: "Leave cover",
+        payroll_check: "Payroll check",
+        leave_impact: "Leave impact",
+      })[type] || type;
+    }
+
+    function setActiveChip(question) {
+      document.querySelectorAll("#chips button[data-q]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-q") === question);
+      });
+    }
+
+    async function ask(text) {
+      clearMessages();
+      const question = (text || questionEl.value || "").trim();
+      if (!question) return;
+      questionEl.value = question;
+      setActiveChip(question);
+      askBtn.disabled = true;
+      replyEl.className = "fh-reply muted";
+      replyEl.textContent = "Working…";
+      workedEl.innerHTML = "";
+      metaEl.textContent = "";
+      kindBadge.hidden = true;
+      try {
+        const data = await api("/api/finance-hr/ask", {
+          method: "POST",
+          body: { question, language: "en" },
+        });
+        const kind = data.kind || "answer";
+        replyEl.className = "fh-reply kind-" + kind;
+        replyEl.textContent = data.answer || "";
+        workedEl.innerHTML = (data.worked_out || [])
+          .map((line) => `<li>${esc(line)}</li>`)
+          .join("");
+        kindBadge.hidden = false;
+        kindBadge.textContent = kind;
+        metaEl.textContent =
+          `${data.tool_key || ""} · route ${data.route || ""}` +
+          (data.request_id ? ` · ${data.request_id}` : "");
+        await loadDrafts();
+      } catch (err) {
+        replyEl.className = "fh-reply kind-refused";
+        replyEl.textContent = "Could not complete that request.";
+        showError(errorEl, err);
+      } finally {
+        askBtn.disabled = false;
+      }
+    }
+
+    async function loadDrafts() {
+      try {
+        const rows = await api("/api/finance-hr/drafts");
+        draftCount.textContent = String(rows.length);
+        if (!rows.length) {
+          draftsEl.innerHTML = `<p class="fh-empty">No drafts yet. Create a reminder, voucher, bank match or leave cover.</p>`;
+          return;
+        }
+        draftsEl.innerHTML = rows.map((d) => `
+          <article class="fh-draft status-${esc(d.status)}" data-id="${esc(d.id)}">
+            <div class="row-between">
+              <strong>${esc(draftLabel(d.draft_type))}</strong>
+              <span class="badge">${esc(d.status)}</span>
+            </div>
+            <p class="totals">${esc(prettyTotals(d.computed_totals))}</p>
+            ${d.status === "draft" ? `
+              <div class="actions">
+                <button type="button" data-act="approve">Agree</button>
+                <button type="button" data-act="reject" class="secondary">Reject</button>
+              </div>` : `<p class="muted small">Reviewed${d.review_note ? ": " + esc(d.review_note) : ""}</p>`}
+          </article>`).join("");
+      } catch (err) {
+        showError(errorEl, err);
+      }
+    }
+
+    draftsEl.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const card = btn.closest("[data-id]");
+      const id = card?.dataset.id;
+      if (!id) return;
+      clearMessages();
+      btn.disabled = true;
+      try {
+        await api(`/api/finance-hr/drafts/${id}/${btn.dataset.act}`, {
+          method: "POST",
+          body: { note: "" },
+        });
+        notice(btn.dataset.act === "approve"
+          ? "Agreed. Still not posted or sent."
+          : "Rejected. Nothing was posted or sent.");
+        await loadDrafts();
+      } catch (err) {
+        showError(errorEl, err);
+      }
+    });
+
+    document.getElementById("ask-btn").addEventListener("click", () => ask());
+    document.getElementById("refresh-drafts").addEventListener("click", loadDrafts);
+    document.querySelectorAll("#chips button[data-q]").forEach((btn) => {
+      btn.addEventListener("click", () => ask(btn.getAttribute("data-q")));
+    });
+    questionEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        ask();
+      }
+    });
+
+    (async () => {
+      await initPage("finance-hr", "Finance & HR drafts");
+      await loadDrafts();
+    })();
+  </script>
+</body>
+</html>

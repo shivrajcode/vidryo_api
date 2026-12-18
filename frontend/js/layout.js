@@ -44,13 +44,14 @@ const NAV = [
     roles: ["super_admin"] },
   { id: "cost-meter", label: "AI cost meter", href: "/pages/cost-meter.html", icon: "gauge",
     roles: ["super_admin", "school_admin"] },
+  { id: "finance-hr", label: "Finance & HR", href: "/pages/finance-hr.html", icon: "wallet",
+    roles: ["super_admin", "school_admin", "accountant"] },
 ];
 
 // Modules other interns are building; shown as "coming soon".
 const COMING_SOON = [
   { label: "Assistant & notices", icon: "chat", owner: "Samir" },
   { label: "Operations", icon: "bus", owner: "Anuj" },
-  { label: "Finance & HR", icon: "wallet", owner: "Rojesh" },
   { label: "Monitoring", icon: "pulse", owner: "Raj Krishna" },
 ];
 
