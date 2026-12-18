@@ -1,8 +1,10 @@
 # vidryo_api
 
-Vidyro AI modules: FastAPI backend, plain HTML/CSS/JS frontend, Supabase (Postgres + Auth).
+Vidyro AI modules: FastAPI backend, React frontend (`web/`), Supabase (Postgres + Auth).
 
 ## Run locally
+
+Backend (FastAPI, http://localhost:8000, API docs at /docs):
 
 ```bash
 python3 -m venv .venv
@@ -10,11 +12,23 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then fill in the keys (ask the team lead)
 python -m scripts.seed_demo # demo schools, students, marks + one login per role (local only)
-fastapi dev app/main.py     # http://localhost:8000  (API docs: /docs)
-pytest                      # run tests
+fastapi dev app/main.py
+python -m pytest            # run tests (plain `pytest` cannot import `app`)
 ```
 
-On the login page (local only) the **Demo login** buttons fill in a demo account
+Frontend (React + Vite, http://localhost:5173), in a second terminal:
+
+```bash
+cd web
+npm install
+npm run dev                 # forwards /api to the backend on :8000
+```
+
+Open http://localhost:5173. To run everything from one server instead, build the
+frontend once (`cd web && npm run build`) and open http://localhost:8000: FastAPI
+serves `web/dist`.
+
+On the sign-in page (local only) the **Demo login** buttons fill in a demo account
 for each role: Super Admin, School Admin, Teacher, Accountant, Staff, Parent,
 Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env`.
 
@@ -22,7 +36,7 @@ Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env
 
 ```
 app/
-  main.py               app setup, routers, serves frontend/
+  main.py               app setup, routers, serves the built React app (web/dist)
   core/
     config.py           settings from .env
     supabase.py         one shared Supabase client (secret key, server only)
@@ -36,12 +50,12 @@ app/
     operations/         Anuj          /api/operations
     finance_hr/         Rojesh        /api/finance-hr
     monitoring/         Raj Krishna   /api/monitoring
-frontend/
-  index.html            login (Supabase Auth)
-  dashboard.html        links to each module page
-  pages/                one demo page per module
-  js/api.js             api() helper: calls FastAPI with the login token
-  css/style.css
+web/                    React frontend (Vite + TypeScript)
+  src/App.tsx           routes: / landing, /login, /app/* signed-in pages
+  src/components/       AppShell (sidebar + app bar), Icon, small UI pieces
+  src/lib/              api.ts (calls FastAPI with the login token), auth, nav, types
+  src/pages/            one file per page; Landing + landing-content.ts (copy, pricing)
+  src/styles/           base.css (app), landing.css, login.css, print.css
 supabase/migrations/    database schema (one file per module)
 scripts/
   seed_demo.py          demo data + demo logins (refuses to run unless APP_ENV=local)

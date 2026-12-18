@@ -135,20 +135,6 @@ th { color: var(--muted); font-weight: 600; }
 .status-badge-approved, .status-badge-printed { background: #e7f5e9; color: var(--ok); }
 .status-badge-rejected { background: #fdecec; color: var(--danger); }
 
-/* print */
-.print-page { background: #fff; }
-.sheet { max-width: 760px; margin: 24px auto; padding: 32px; border: 1px solid var(--border); page-break-after: always; }
-.sheet header { text-align: center; border-bottom: 2px solid var(--text); margin-bottom: 16px; }
-.sheet .marks { margin: 12px 0; }
-.sheet .comment-text { border: 1px solid var(--border); padding: 12px; border-radius: 6px; line-height: 1.5; }
-.sheet footer { display: flex; justify-content: space-between; margin-top: 48px; font-size: 14px; }
-
-@media print {
-  .no-print { display: none !important; }
-  .sheet { border: 0; margin: 0 auto; }
-}
-
-pre { overflow: auto; }
 
 /* ===================================================================
    App shell (signed-in pages): sidebar + app bar, built by js/layout.js
@@ -167,25 +153,6 @@ pre { overflow: auto; }
 .icon { width: 18px; height: 18px; flex: none; }
 
 
-/* Before layout.js has run (a split second on a slow network) paint the sidebar's
-   place already, so nothing jumps when the shell appears. */
-body:has(> main#page) { padding-left: var(--sidebar-w); }
-body:has(> main#page)::before {
-  content: ""; position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); background: var(--sidebar);
-}
-body:has(> main#page) > main#page { visibility: hidden; }
-
-/* Page-to-page navigation: the sidebar and app bar stay put, only the content fades. */
-@view-transition { navigation: auto; }
-.sidebar { view-transition-name: sidebar; }
-.appbar { view-transition-name: appbar; }
-::view-transition-group(sidebar), ::view-transition-group(appbar) { animation: none; }
-::view-transition-old(sidebar), ::view-transition-new(sidebar),
-::view-transition-old(appbar), ::view-transition-new(appbar) { animation: none; mix-blend-mode: normal; }
-::view-transition-old(root) { animation: 120ms ease-out both vt-out; }
-::view-transition-new(root) { animation: 180ms ease-out both vt-in; }
-@keyframes vt-out { to { opacity: 0; } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(4px); } }
 
 .shell { display: flex; min-height: 100vh; }
 .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -275,13 +242,6 @@ body:has(> main#page) > main#page { visibility: hidden; }
 .menu-btn { display: none; margin-left: -8px; }
 .scrim { display: none; }
 
-/* Thin loading bar at the top while the next page loads */
-.nav-progress {
-  position: fixed; top: 0; left: 0; z-index: 100; height: 2px; width: 0; opacity: 0;
-  background: linear-gradient(90deg, #4f7bff, #8eabff); box-shadow: 0 0 8px rgba(79, 123, 255, 0.6);
-}
-.nav-progress.active { opacity: 1; animation: nav-progress 8s cubic-bezier(.1, .7, .2, 1) forwards; }
-@keyframes nav-progress { from { width: 0; } 10% { width: 45%; } to { width: 92%; } }
 
 .role-pill { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #eef0f3; color: var(--muted); white-space: nowrap; }
 .role-super_admin { background: #f1e8fd; color: #6b30c9; }
@@ -399,19 +359,17 @@ ul.plain .icon { color: var(--primary); }
   .stat-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
-  body:has(> main#page) { padding-left: 0; }
-  body:has(> main#page)::before { display: none; }
   .sidebar {
     position: fixed; inset: 0 auto 0 0; transform: translateX(-100%);
     transition: transform .22s cubic-bezier(.2, .8, .2, 1); box-shadow: none;
   }
-  body.nav-open .sidebar { transform: none; box-shadow: 12px 0 32px rgba(0, 0, 0, 0.25); }
+  .shell.nav-open .sidebar { transform: none; box-shadow: 12px 0 32px rgba(0, 0, 0, 0.25); }
   .scrim {
     display: block; position: fixed; inset: 0; z-index: 15; background: rgba(15, 23, 42, 0.45);
     opacity: 0; pointer-events: none; transition: opacity .2s ease;
   }
-  body.nav-open .scrim { opacity: 1; pointer-events: auto; }
-  body.nav-open { overflow: hidden; }
+  .shell.nav-open .scrim { opacity: 1; pointer-events: auto; }
+  .shell.nav-open { overflow: hidden; }
   .menu-btn { display: grid; }
   .appbar { padding: 10px 16px; }
   .page { padding: 18px 16px; }
@@ -427,7 +385,7 @@ ul.plain .icon { color: var(--primary); }
   .quick-actions .btn { flex: 1; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
   }
 }
@@ -435,7 +393,7 @@ ul.plain .icon { color: var(--primary); }
 /* ===================================================================
    AI playground: chat window that fills the screen under the app bar
    =================================================================== */
-.shell-main:has(.page-chat) { height: 100vh; }
+.shell-main:has(.page-chat) { height: 100vh; height: 100dvh; }
 .page.page-chat { flex: 1; min-height: 0; display: flex; max-width: 1000px; padding: 20px 28px 24px; }
 
 .chat {
@@ -507,3 +465,54 @@ ul.plain .icon { color: var(--primary); }
 }
 .composer textarea:focus { outline: none; border-color: #9fb3f0; background: #fff; box-shadow: 0 0 0 3px rgba(41, 82, 204, 0.12); }
 .send-btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 12px; flex: none; }
+
+/* ===================================================================
+   React app additions
+   =================================================================== */
+#root { min-height: 100vh; }
+.btn { border: 0; cursor: pointer; text-decoration: none; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.btn-lg { padding: 12px 20px; font-size: 15px; border-radius: 10px; }
+.btn-block { width: 100%; justify-content: center; }
+button .icon { vertical-align: -3px; margin-right: 4px; }
+.small-btn { padding: 5px 10px; font-size: 13px; }
+.row-gap { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lead { margin: 0; }
+.nav-link { text-decoration: none; }
+.nav-link.active .icon { opacity: 1; color: #8eabff; }
+.brand { text-decoration: none; }
+
+/* Page content area; each page fades in under the fixed shell */
+.page-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.page-wrap > .page-enter { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: page-in .22s ease-out both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+
+.page-loader { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 64px 0; flex: 1; }
+.page-loader span { width: 8px; height: 8px; border-radius: 50%; background: #9fb3f0; animation: blink 1.1s infinite ease-in-out; }
+.page-loader span:nth-child(2) { animation-delay: .15s; }
+.page-loader span:nth-child(3) { animation-delay: .3s; }
+
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0;
+  padding: 10px 14px; border-radius: 10px; font-size: 14px; animation: page-in .2s ease-out; }
+.banner-error { background: #fdecec; color: var(--danger); border: 1px solid #f5c2c2; }
+.banner-info { background: #eef3ff; color: #1f3f9e; border: 1px solid #cdd9fb; }
+
+.empty { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 40px 16px; }
+.empty p { margin: 0; }
+.center-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.big-code { font-size: 64px; font-weight: 800; color: #c9d3ee; line-height: 1; }
+
+.card-skeleton { height: 140px; border-radius: 12px; }
+.card-skeleton.tall { height: 300px; }
+.stat.skeleton { border: 0; }
+
+.toolbar button { display: inline-flex; align-items: center; gap: 2px; }
+.toolbar-summary { flex-basis: 100%; }
+.school.is-active { border-color: #9fb3f0; box-shadow: 0 0 0 3px rgba(41, 82, 204, .1); }
+.detail { display: grid; gap: 10px; animation: page-in .2s ease-out; }
+.detail h4 { margin: 8px 0 0; }
+.detail .row-between h3 { margin: 0; }
+
+.send-btn .icon { margin: 0; }
+.msg { animation: msg-in .2s ease-out both; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
