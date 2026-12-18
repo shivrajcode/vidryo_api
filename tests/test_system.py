@@ -52,3 +52,26 @@ def test_demo_accounts_only_in_local(monkeypatch):
     monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="production", demo_password="pw-123456"))
     with TestClient(app) as client:
         assert "demo" not in client.get("/api/config").json()
+
+
+def test_unknown_api_path_is_json_404():
+    with TestClient(app) as client:
+        r = client.get("/api/does-not-exist")
+        assert r.status_code == 404
+        assert r.json() == {"detail": "Not Found"}
+
+
+def test_client_routes_get_the_react_page():
+    # Deep links like /app/cost-meter must load the app (or the "not built" page), not 404.
+    with TestClient(app) as client:
+        for path in ("/app", "/app/cost-meter", "/login", "/dashboard.html"):
+            r = client.get(path)
+            assert r.status_code == 200, path
+            assert "Vidyro" in r.text
+
+
+def test_spa_fallback_cannot_read_files_outside_dist():
+    with TestClient(app) as client:
+        for path in ("/..%2F..%2F.env", "/%2e%2e/%2e%2e/.env", "/../app/main.py"):
+            r = client.get(path)
+            assert "SUPABASE" not in r.text and "create_app" not in r.text, path
