@@ -7,15 +7,8 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <a href="/dashboard.html"><strong>Vidyro</strong></a>
-    <span class="muted">Report-card comments</span>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
 
-  <main class="container wide">
-    <h2>Report-card comments</h2>
+  <main id="page">
     <p class="muted">
       Numbers are calculated by the system. The AI only writes the wording, and nothing is printed
       until a teacher approves it.
@@ -43,6 +36,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
   <script>
     const errorEl = document.getElementById("error");
     const noticeEl = document.getElementById("notice");
@@ -189,9 +183,8 @@
     examEl.addEventListener("change", loadComments);
 
     (async () => {
-      await requireLogin();
       try {
-        await loadMe();
+        await initPage("report-cards", "Report-card comments");
         const classes = await api("/api/report-cards/classes");
         for (const c of classes) {
           const o = document.createElement("option");
