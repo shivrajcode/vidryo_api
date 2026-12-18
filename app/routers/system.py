@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.core.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.demo import DEMO_ACCOUNTS
+from app.core.supabase import get_supabase
 
 router = APIRouter(tags=["System"])
 
@@ -31,9 +32,14 @@ async def public_config() -> dict:
 
 @router.get("/me")
 async def me(user: CurrentUser) -> dict:
+    school_name = None
+    if user.school_id:
+        res = await get_supabase().table("schools").select("name").eq("id", str(user.school_id)).limit(1).execute()
+        school_name = res.data[0]["name"] if res.data else None
     return {
         "id": str(user.id),
         "school_id": str(user.school_id) if user.school_id else None,
+        "school_name": school_name,
         "role": user.role,
         "full_name": user.full_name,
         "preferred_language": user.preferred_language,
