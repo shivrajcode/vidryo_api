@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — AI cost meter</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <!-- Hold the first paint until layout.js has drawn the sidebar (no flash between pages). -->
+  <link rel="expect" href="#shell-ready" blocking="render" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 </head>
 <body>
 
@@ -42,9 +45,10 @@
     </section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
   <script src="/js/layout.js"></script>
+  <div id="shell-ready" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
   <script>
     const errorEl = document.getElementById("error");
     const monthEl = document.getElementById("month");

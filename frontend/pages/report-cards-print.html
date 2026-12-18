@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — Print report-card comments</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 </head>
 <body class="print-page">
   <div class="no-print toolbar container">
@@ -15,7 +16,7 @@
   <p id="error" class="error container" hidden></p>
   <main id="sheets"></main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
   <script src="/js/api.js"></script>
   <script>
     function subjectsTable(f) {

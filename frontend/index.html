@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — Login</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 </head>
 <body>
   <main class="center">
@@ -26,7 +27,7 @@
     </div>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
   <script src="/js/api.js"></script>
   <script>
     const form = document.getElementById("login-form");
@@ -37,6 +38,7 @@
       e.preventDefault();
       errorEl.hidden = true;
       submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in…";
       try {
         const sb = await getSupabase();
         const { error } = await sb.auth.signInWithPassword({
@@ -44,13 +46,23 @@
           password: form.password.value,
         });
         if (error) throw error;
+        // Load the user now so the dashboard opens with its sidebar already drawn.
+        clearSessionCache();
+        await fetchMe().catch(() => {});
         window.location.href = "/dashboard.html";
       } catch (err) {
         showError(errorEl, err);
       } finally {
         submitBtn.disabled = false;
+        submitBtn.textContent = "Sign in";
       }
     });
+
+    // Already signed in: go straight to the dashboard. Otherwise forget the last user.
+    (async () => {
+      if (await getAccessToken()) window.location.replace("/dashboard.html");
+      else clearSessionCache();
+    })();
 
     // One-click demo buttons (the server only sends these when APP_ENV=local).
     (async () => {
