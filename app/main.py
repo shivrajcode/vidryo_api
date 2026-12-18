@@ -67,6 +67,15 @@ def create_app() -> FastAPI:
     app.include_router(finance_hr_router, prefix="/api/finance-hr", tags=["Finance & HR (Rojesh)"])
     app.include_router(monitoring_router, prefix="/api/monitoring", tags=["Monitoring (Raj Krishna)"])
 
+    # Frontend files: make the browser revalidate every time (cheap 304 via ETag),
+    # so a page never runs with a stale style.css or layout.js after a change.
+    @app.middleware("http")
+    async def revalidate_frontend(request: Request, call_next):
+        response = await call_next(request)
+        if not request.url.path.startswith("/api"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
     # Plain HTML/CSS/JS frontend, served at /
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
     return app

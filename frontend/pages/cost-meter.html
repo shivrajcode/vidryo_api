@@ -7,14 +7,8 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <a href="/dashboard.html"><strong>Vidyro</strong></a>
-    <span class="muted">AI cost meter</span>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
 
-  <main class="container wide">
+  <main id="page">
     <div class="row-between">
       <h2>AI usage and limits</h2>
       <label class="inline">Month <input type="month" id="month" /></label>
@@ -50,6 +44,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
   <script>
     const errorEl = document.getElementById("error");
     const monthEl = document.getElementById("month");
@@ -179,9 +174,8 @@
     });
 
     (async () => {
-      await requireLogin();
       try {
-        me = await loadMe();
+        me = await initPage("cost-meter", "AI cost meter");
         const now = new Date();
         monthEl.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
         await loadSchools();
