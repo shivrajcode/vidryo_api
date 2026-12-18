@@ -1,0 +1,466 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Transport Assistant</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin: 20px 0;
+    }
+
+    .summary-card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 16px;
+      flex: 1;
+      min-width: 150px;
+    }
+
+    .summary-card strong {
+      display: block;
+      font-size: 26px;
+      margin-top: 8px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 700px;
+    }
+
+    th, td {
+      padding: 12px;
+      border-bottom: 1px solid #e5e7eb;
+      text-align: left;
+    }
+
+    th {
+      background: #f8fafc;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: end;
+      margin: 20px 0;
+    }
+
+    .toolbar label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 14px;
+    }
+
+    .toolbar input,
+    .toolbar select {
+      padding: 9px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .status-good {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .status-warning {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .status-neutral {
+      background: #f1f5f9;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <strong>Vidyro — Transport</strong>
+    <span id="who" class="muted"></span>
+    <button class="link" onclick="logout()">Sign out</button>
+  </header>
+
+  <main class="container">
+    <h2>Transport Assistant</h2>
+    <p class="muted">
+      Monitor student boarding and transport information.
+    </p>
+
+    <div class="summary">
+      <div class="summary-card">
+        Students evaluated
+        <strong id="total-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Boarded
+        <strong id="boarded-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Missed boarding candidates
+        <strong id="missed-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Awaiting boarding
+        <strong id="awaiting-count">—</strong>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <label>
+        Trip date
+        <input type="date" id="trip-date" />
+      </label>
+
+      <label>
+        Direction
+        <select id="direction">
+          <option value="to_school">To school</option>
+          <option value="from_school">From school</option>
+        </select>
+      </label>
+
+      <button onclick="loadTransport()">Load boarding data</button>
+    </div>
+
+    <p id="message" class="muted">Loading transport information...</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Route</th>
+            <th>Stop</th>
+            <th>Scheduled time</th>
+            <th>Boarding status</th>
+          </tr>
+        </thead>
+        <tbody id="transport-records">
+          <tr>
+            <td colspan="5">Loading...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <hr />
+
+<h2>Route Student Roster</h2>
+<p class="muted">Students assigned to each transport route.</p>
+
+<div class="toolbar">
+  <label>
+    Select route
+    <select id="roster-route">
+      <option value="">Loading routes...</option>
+    </select>
+  </label>
+
+  <button onclick="loadRouteStudents()">Load students</button>
+</div>
+
+<p id="roster-message" class="muted">Select a route to view students.</p>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Student name</th>
+        <th>Student code</th>
+        <th>Assigned stop</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody id="roster-records">
+      <tr>
+        <td colspan="4">Select a route.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+    <p><a href="/pages/operations.html">← Back to Operations Assistants</a></p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+
+  <script>
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    function getLocalDate() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+      const day = String(now.getDate()).padStart(2, "0");
+
+      return `${year}-${month}-${day}`;
+    }
+
+    function statusBadge(status) {
+      const labels = {
+        boarded: ["Boarded", "good"],
+        missed_candidate: ["Missed candidate", "warning"],
+        awaiting_boarding: ["Awaiting boarding", "neutral"],
+        not_expected: ["Not expected", "neutral"],
+        attendance_not_recorded: ["Attendance not recorded", "neutral"],
+        schedule_missing: ["Schedule missing", "warning"]
+      };
+
+      const [label, type] =
+        labels[status] || [status || "Unknown", "neutral"];
+
+      return `<span class="status status-${type}">${escapeHtml(label)}</span>`;
+    }
+
+    function updateSummary(records) {
+      document.getElementById("total-count").textContent = records.length;
+
+      document.getElementById("boarded-count").textContent =
+        records.filter(r => r.boarding_status === "boarded").length;
+
+      document.getElementById("missed-count").textContent =
+        records.filter(r => r.boarding_status === "missed_candidate").length;
+
+      document.getElementById("awaiting-count").textContent =
+        records.filter(r => r.boarding_status === "awaiting_boarding").length;
+    }
+
+    function displayRecords(records) {
+      const tbody = document.getElementById("transport-records");
+
+      if (!records.length) {
+        tbody.innerHTML =
+          '<tr><td colspan="5">No boarding records found for this trip.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = records.map(record => `
+        <tr>
+          <td>
+            <strong>${escapeHtml(record.student_name)}</strong><br />
+            <small>${escapeHtml(record.student_code)}</small>
+          </td>
+          <td>${escapeHtml(record.route_name)}</td>
+          <td>${escapeHtml(record.stop_name)}</td>
+          <td>${escapeHtml(record.scheduled_time || "—")}</td>
+          <td>${statusBadge(record.boarding_status)}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadTransport() {
+      const message = document.getElementById("message");
+      const tbody = document.getElementById("transport-records");
+
+      const tripDate = document.getElementById("trip-date").value;
+      const direction = document.getElementById("direction").value;
+
+      if (!tripDate) {
+        message.textContent = "Please select a trip date.";
+        return;
+      }
+
+      message.textContent = "Loading boarding evaluations...";
+      tbody.innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
+
+      try {
+        // Verify Transport Assistant access.
+        await api("/api/operations/transport");
+
+        // Get the school's active transport routes.
+        const routes = await api("/api/operations/transport/routes");
+
+        if (!routes.length) {
+          updateSummary([]);
+          displayRecords([]);
+          message.textContent = "No active transport routes found.";
+          return;
+        }
+
+        // Evaluate boarding separately for each route.
+        const results = await Promise.all(
+          routes.map(async route => {
+            const query = new URLSearchParams({
+              trip_date: tripDate,
+              direction: direction
+            });
+
+            const evaluation = await api(
+              `/api/operations/transport/routes/${encodeURIComponent(route.id)}/boarding-evaluation?${query}`
+            );
+
+            return evaluation.map(record => ({
+              ...record,
+              route_name: route.name
+            }));
+          })
+        );
+
+        const records = results.flat();
+
+        updateSummary(records);
+        displayRecords(records);
+
+        message.textContent =
+          `Showing ${records.length} student evaluation(s) across ${routes.length} route(s) for ${tripDate}.`;
+
+      } catch (error) {
+        updateSummary([]);
+        tbody.innerHTML =
+          '<tr><td colspan="5">Unable to load boarding information.</td></tr>';
+
+        message.textContent = error.message;
+      }
+    }
+
+
+async function loadRosterRoutes() {
+  const select = document.getElementById("roster-route");
+  const message = document.getElementById("roster-message");
+
+  try {
+    const routes = await api("/api/operations/transport/routes");
+
+    select.innerHTML = "";
+
+    if (!routes.length) {
+      select.innerHTML = '<option value="">No routes available</option>';
+      message.textContent = "No transport routes found.";
+      return;
+    }
+
+    routes.forEach(route => {
+      const option = document.createElement("option");
+      option.value = route.id;
+      option.textContent = route.name;
+      select.appendChild(option);
+    });
+
+    await loadRouteStudents();
+
+  } catch (error) {
+    select.innerHTML = '<option value="">Unable to load routes</option>';
+    message.textContent = error.message;
+  }
+}
+
+async function loadRouteStudents() {
+  const routeId = document.getElementById("roster-route").value;
+  const message = document.getElementById("roster-message");
+  const tbody = document.getElementById("roster-records");
+
+  if (!routeId) {
+    message.textContent = "Please select a route.";
+    return;
+  }
+
+  message.textContent = "Loading route students...";
+  tbody.innerHTML = '<tr><td colspan="4">Loading...</td></tr>';
+
+  try {
+    const [students, stops] = await Promise.all([
+      api(`/api/operations/transport/routes/${encodeURIComponent(routeId)}/students`),
+      api(`/api/operations/transport/routes/${encodeURIComponent(routeId)}/stops`)
+    ]);
+
+    const stopNames = {};
+    stops.forEach(stop => {
+      stopNames[stop.id] = stop.name;
+    });
+
+    if (!students.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="4">No students assigned to this route.</td></tr>';
+
+      message.textContent = "No assigned students found.";
+      return;
+    }
+
+    tbody.innerHTML = students.map(item => {
+      const student = item.students || {};
+
+      return `
+        <tr>
+          <td>${escapeHtml(student.full_name)}</td>
+          <td>${escapeHtml(student.student_code)}</td>
+          <td>${escapeHtml(stopNames[item.stop_id] || "Unknown stop")}</td>
+          <td>
+            ${student.is_active
+              ? '<span class="status status-good">Active</span>'
+              : '<span class="status status-neutral">Inactive</span>'}
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+    message.textContent =
+      `${students.length} student(s) assigned to the selected route.`;
+
+  } catch (error) {
+    tbody.innerHTML =
+      '<tr><td colspan="4">Unable to load route students.</td></tr>';
+
+    message.textContent = error.message;
+  }
+}
+
+
+    (async () => {
+      await requireLogin();
+
+      document.getElementById("trip-date").value = getLocalDate();
+
+      try {
+        const me = await api("/api/me");
+
+        document.getElementById("who").textContent =
+          `${me.full_name} · ${me.role}`;
+
+      } catch (error) {
+        document.getElementById("who").textContent = error.message;
+      }
+
+      await loadRosterRoutes();
+
+      await loadTransport();
+    })();
+  </script>
+</body>
+</html>

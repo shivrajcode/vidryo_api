@@ -1,0 +1,268 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vidyro — Reception Dashboard</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .reception-summary {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .summary-card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 16px;
+      min-width: 150px;
+      flex: 1;
+    }
+
+    .summary-card strong {
+      display: block;
+      font-size: 25px;
+      margin-top: 8px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 850px;
+    }
+
+    th, td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    th {
+      background: #f8fafc;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .status-good {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .status-warning {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .status-neutral {
+      background: #f1f5f9;
+      color: #475569;
+    }
+
+    .message {
+      margin: 16px 0;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 20px 0;
+    }
+
+    .toolbar button {
+      padding: 9px 16px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <strong>Vidyro — Reception</strong>
+    <span id="who" class="muted"></span>
+    <button class="link" onclick="logout()">Sign out</button>
+  </header>
+
+  <main class="container">
+    <h2>Reception Dashboard</h2>
+    <p class="muted">Monitor pickup attempts and student handover records.</p>
+
+    <div class="reception-summary">
+      <div class="summary-card">
+        Total pickup attempts
+        <strong id="total-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Unauthorized / unusual
+        <strong id="flagged-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Released
+        <strong id="released-count">—</strong>
+      </div>
+
+      <div class="summary-card">
+        Not released
+        <strong id="not-released-count">—</strong>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button onclick="loadPickupEvents()">Refresh records</button>
+      <span id="last-updated" class="muted"></span>
+    </div>
+
+    <p id="message" class="message muted">Loading pickup records...</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Pickup person</th>
+            <th>Pickup time</th>
+            <th>Authorization</th>
+            <th>Release status</th>
+            <th>Released at</th>
+            <th>Released by</th>
+          </tr>
+        </thead>
+        <tbody id="pickup-records">
+          <tr>
+            <td colspan="7">Loading...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/js/api.js"></script>
+
+  <script>
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    function formatDate(value) {
+      if (!value) return "—";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+    }
+
+    function statusBadge(label, type) {
+      return `<span class="status status-${type}">${escapeHtml(label)}</span>`;
+    }
+
+    async function loadPickupEvents() {
+      const message = document.getElementById("message");
+      const tbody = document.getElementById("pickup-records");
+
+      message.textContent = "Loading pickup records...";
+      tbody.innerHTML = '<tr><td colspan="7">Loading...</td></tr>';
+
+      try {
+        const result = await api("/api/operations/reception/pickup-events");
+        const events = result.events || [];
+
+        document.getElementById("total-count").textContent = events.length;
+
+        document.getElementById("flagged-count").textContent =
+          events.filter(event => !event.is_authorized || event.is_unusual).length;
+
+        document.getElementById("released-count").textContent =
+          events.filter(event => event.release_status === "released").length;
+
+        document.getElementById("not-released-count").textContent =
+          events.filter(event => event.release_status !== "released").length;
+
+        if (events.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7">No pickup records found.</td></tr>';
+        } else {
+          tbody.innerHTML = events.map(event => {
+            const authorized = event.is_authorized && !event.is_unusual;
+
+            return `
+              <tr>
+                <td>
+                  ${escapeHtml(event.student_name || "Unknown student")}
+                  <br />
+                  <small>${escapeHtml(event.student_code || "")}</small>
+                </td>
+                <td>
+                  ${escapeHtml(event.picked_by_name)}
+                  <br />
+                  <small>${escapeHtml(event.picked_by_phone || "")}</small>
+                </td>
+                <td>${escapeHtml(formatDate(event.picked_at))}</td>
+                <td>
+                  ${authorized
+                    ? statusBadge("Authorized", "good")
+                    : statusBadge("Review required", "warning")}
+                  ${event.flag_reason
+                    ? `<br /><small>${escapeHtml(event.flag_reason)}</small>`
+                    : ""}
+                </td>
+                <td>
+                  ${event.release_status === "released"
+                    ? statusBadge("Released", "good")
+                    : statusBadge("Not released", "neutral")}
+                </td>
+                <td>${escapeHtml(formatDate(event.released_at))}</td>
+                <td>${escapeHtml(event.released_by_name || "—")}</td>
+              </tr>
+            `;
+          }).join("");
+        }
+
+        message.textContent = `${events.length} pickup record(s) loaded.`;
+        document.getElementById("last-updated").textContent =
+          `Last updated: ${new Date().toLocaleTimeString()}`;
+
+      } catch (error) {
+        tbody.innerHTML = '<tr><td colspan="7">Unable to load pickup records.</td></tr>';
+        message.textContent = error.message;
+      }
+    }
+
+    (async () => {
+      await requireLogin();
+
+      try {
+        const me = await api("/api/me");
+        document.getElementById("who").textContent =
+          `${me.full_name} · ${me.role}`;
+      } catch (error) {
+        document.getElementById("who").textContent = error.message;
+      }
+
+      await loadPickupEvents();
+    })();
+  </script>
+</body>
+</html>
