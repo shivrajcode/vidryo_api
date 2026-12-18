@@ -11,7 +11,7 @@
 //   <script src="/js/api.js"></script>
 //   <script src="/js/layout.js"></script>
 //   <div id="shell-ready" hidden></div>
-//   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+//   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
 //   <script> (async () => { const me = await initPage("report-cards", "Report-card comments"); … })(); </script>
 
 const ROLE_LABELS = {
