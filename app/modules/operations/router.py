@@ -14,13 +14,11 @@ from typing import Literal
 
 from uuid import UUID
 from fastapi import HTTPException, status
-from app.modules.school_context.dependencies import SchoolContext
-
+from app.modules.operations.school_context import SchoolContext
 from fastapi import APIRouter, Depends
 from fastapi import HTTPException, status
 
 from app.core.supabase import get_supabase
-from app.modules.school_context.dependencies import SchoolContext
 from app.core.auth import CurrentUser, User
 from app.modules.operations.permissions import require_assistant_access
 
@@ -66,8 +64,8 @@ async def module_info(user: CurrentUser) -> dict:
 
 @router.get("/transport")
 async def transport_access(
+    school_id: SchoolContext,
     user: User = Depends(check_assistant_access("transport")),
-    school_id: SchoolContext = None,
 ) -> dict:
     return {
         "assistant": "transport",

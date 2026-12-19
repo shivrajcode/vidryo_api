@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — Reception Dashboard</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="expect" href="#shell-ready" blocking="render" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <style>
     .reception-summary {
       display: flex;
@@ -75,6 +77,24 @@
       color: #475569;
     }
 
+        /* Highlight unauthorized or unusual pickup attempts */
+    tr.row-flagged td {
+      background: #fff1f2;
+    }
+
+    tr.row-flagged td:first-child {
+      border-left: 4px solid #dc2626;
+    }
+
+    tr.row-flagged:hover td {
+      background: #ffe4e6;
+    }
+
+    .alert-label {
+      color: #b91c1c;
+      font-weight: 700;
+    }
+
     .message {
       margin: 16px 0;
     }
@@ -94,13 +114,8 @@
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <strong>Vidyro — Reception</strong>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
 
-  <main class="container">
+  <main id="page" class="container">
     <h2>Reception Dashboard</h2>
     <p class="muted">Monitor pickup attempts and student handover records.</p>
 
@@ -127,6 +142,24 @@
     </div>
 
     <div class="toolbar">
+      <input
+        type="search"
+        id="search-records"
+        placeholder="Search student, pickup person or phone..."
+      />
+
+      <select id="authorization-filter">
+        <option value="all">All authorization statuses</option>
+        <option value="authorized">Authorized</option>
+        <option value="review">Review required</option>
+      </select>
+
+      <select id="release-filter">
+        <option value="all">All release statuses</option>
+        <option value="released">Released</option>
+        <option value="not-released">Not released</option>
+      </select>
+
       <button onclick="loadPickupEvents()">Refresh records</button>
       <span id="last-updated" class="muted"></span>
     </div>
@@ -155,20 +188,13 @@
     </div>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <div id="shell-ready" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
 
   <script>
-    function escapeHtml(value) {
-      return String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-      })[char]);
-    }
-
+  let allPickupEvents = [];
     function formatDate(value) {
       if (!value) return "—";
       const date = new Date(value);
@@ -176,7 +202,7 @@
     }
 
     function statusBadge(label, type) {
-      return `<span class="status status-${type}">${escapeHtml(label)}</span>`;
+      return `<span class="status status-${type}">${esc(label)}</span>`;
     }
 
     async function loadPickupEvents() {
@@ -189,6 +215,7 @@
       try {
         const result = await api("/api/operations/reception/pickup-events");
         const events = result.events || [];
+        allPickupEvents = events;
 
         document.getElementById("total-count").textContent = events.length;
 
@@ -200,47 +227,8 @@
 
         document.getElementById("not-released-count").textContent =
           events.filter(event => event.release_status !== "released").length;
-
-        if (events.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="7">No pickup records found.</td></tr>';
-        } else {
-          tbody.innerHTML = events.map(event => {
-            const authorized = event.is_authorized && !event.is_unusual;
-
-            return `
-              <tr>
-                <td>
-                  ${escapeHtml(event.student_name || "Unknown student")}
-                  <br />
-                  <small>${escapeHtml(event.student_code || "")}</small>
-                </td>
-                <td>
-                  ${escapeHtml(event.picked_by_name)}
-                  <br />
-                  <small>${escapeHtml(event.picked_by_phone || "")}</small>
-                </td>
-                <td>${escapeHtml(formatDate(event.picked_at))}</td>
-                <td>
-                  ${authorized
-                    ? statusBadge("Authorized", "good")
-                    : statusBadge("Review required", "warning")}
-                  ${event.flag_reason
-                    ? `<br /><small>${escapeHtml(event.flag_reason)}</small>`
-                    : ""}
-                </td>
-                <td>
-                  ${event.release_status === "released"
-                    ? statusBadge("Released", "good")
-                    : statusBadge("Not released", "neutral")}
-                </td>
-                <td>${escapeHtml(formatDate(event.released_at))}</td>
-                <td>${escapeHtml(event.released_by_name || "—")}</td>
-              </tr>
-            `;
-          }).join("");
-        }
-
-        message.textContent = `${events.length} pickup record(s) loaded.`;
+          renderPickupEvents();
+          message.textContent = `${events.length} pickup record(s) loaded.`;
         document.getElementById("last-updated").textContent =
           `Last updated: ${new Date().toLocaleTimeString()}`;
 
@@ -249,19 +237,108 @@
         message.textContent = error.message;
       }
     }
+      function renderPickupEvents() {
+      const tbody = document.getElementById("pickup-records");
 
-    (async () => {
-      await requireLogin();
+      const search = document
+        .getElementById("search-records")
+        .value.toLowerCase()
+        .trim();
 
-      try {
-        const me = await api("/api/me");
-        document.getElementById("who").textContent =
-          `${me.full_name} · ${me.role}`;
-      } catch (error) {
-        document.getElementById("who").textContent = error.message;
+      const authorizationFilter =
+        document.getElementById("authorization-filter").value;
+
+      const releaseFilter =
+        document.getElementById("release-filter").value;
+
+      const filteredEvents = allPickupEvents.filter(event => {
+        const authorized = event.is_authorized && !event.is_unusual;
+        const released = event.release_status === "released";
+
+        const searchText = [
+          event.student_name,
+          event.student_code,
+          event.picked_by_name,
+          event.picked_by_phone
+        ].join(" ").toLowerCase();
+
+        const matchesSearch = searchText.includes(search);
+
+        const matchesAuthorization =
+          authorizationFilter === "all" ||
+          (authorizationFilter === "authorized" && authorized) ||
+          (authorizationFilter === "review" && !authorized);
+
+        const matchesRelease =
+          releaseFilter === "all" ||
+          (releaseFilter === "released" && released) ||
+          (releaseFilter === "not-released" && !released);
+
+        return matchesSearch && matchesAuthorization && matchesRelease;
+      });
+
+      if (filteredEvents.length === 0) {
+        tbody.innerHTML =
+          '<tr><td colspan="7">No matching pickup records found.</td></tr>';
+        return;
       }
 
-      await loadPickupEvents();
+      tbody.innerHTML = filteredEvents.map(event => {
+        const authorized = event.is_authorized && !event.is_unusual;
+        const flagged = !authorized;
+
+        return `
+          <tr class="${flagged ? "row-flagged" : ""}">
+            <td>
+              ${esc(event.student_name || "Unknown student")}
+              <br />
+              <small>${esc(event.student_code || "")}</small>
+            </td>
+            <td>
+              ${esc(event.picked_by_name || "—")}
+              <br />
+              <small>${esc(event.picked_by_phone || "")}</small>
+            </td>
+            <td>${esc(formatDate(event.picked_at))}</td>
+            <td>
+              ${authorized
+                ? statusBadge("Authorized", "good")
+                : statusBadge("Review required", "warning")}
+              ${event.flag_reason
+                ? `<br /><small>${esc(event.flag_reason)}</small>`
+                : ""}
+            </td>
+            <td>
+              ${event.release_status === "released"
+                ? statusBadge("Released", "good")
+                : statusBadge("Not released", "neutral")}
+            </td>
+            <td>${esc(formatDate(event.released_at))}</td>
+            <td>${esc(event.released_by_name || "—")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+    // Refresh the table when search or filters change
+document
+  .getElementById("search-records")
+  .addEventListener("input", renderPickupEvents);
+
+document
+  .getElementById("authorization-filter")
+  .addEventListener("change", renderPickupEvents);
+
+document
+  .getElementById("release-filter")
+  .addEventListener("change", renderPickupEvents);
+
+    (async () => {
+      try {
+        await initPage("operations", "Reception");
+        await loadPickupEvents();
+      } catch (error) {
+        document.getElementById("message").textContent = error.message;
+      }
     })();
   </script>
 </body>

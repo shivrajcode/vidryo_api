@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — Transport Assistant</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="expect" href="#shell-ready" blocking="render" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <style>
     .summary {
       display: flex;
@@ -99,13 +101,7 @@
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <strong>Vidyro — Transport</strong>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
-
-  <main class="container">
+  <main id="page" class="container">
     <h2>Transport Assistant</h2>
     <p class="muted">
       Monitor student boarding and transport information.
@@ -210,19 +206,12 @@
     <p><a href="/pages/operations.html">← Back to Operations Assistants</a></p>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <div id="shell-ready" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
 
   <script>
-    function escapeHtml(value) {
-      return String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-      })[char]);
-    }
 
     function getLocalDate() {
       const now = new Date();
@@ -246,7 +235,7 @@
       const [label, type] =
         labels[status] || [status || "Unknown", "neutral"];
 
-      return `<span class="status status-${type}">${escapeHtml(label)}</span>`;
+      return `<span class="status status-${type}">${esc(label)}</span>`;
     }
 
     function updateSummary(records) {
@@ -274,12 +263,12 @@
       tbody.innerHTML = records.map(record => `
         <tr>
           <td>
-            <strong>${escapeHtml(record.student_name)}</strong><br />
-            <small>${escapeHtml(record.student_code)}</small>
+            <strong>${esc(record.student_name)}</strong><br />
+            <small>${esc(record.student_code)}</small>
           </td>
-          <td>${escapeHtml(record.route_name)}</td>
-          <td>${escapeHtml(record.stop_name)}</td>
-          <td>${escapeHtml(record.scheduled_time || "—")}</td>
+          <td>${esc(record.route_name)}</td>
+          <td>${esc(record.stop_name)}</td>
+          <td>${esc(record.scheduled_time || "—")}</td>
           <td>${statusBadge(record.boarding_status)}</td>
         </tr>
       `).join("");
@@ -418,9 +407,9 @@ async function loadRouteStudents() {
 
       return `
         <tr>
-          <td>${escapeHtml(student.full_name)}</td>
-          <td>${escapeHtml(student.student_code)}</td>
-          <td>${escapeHtml(stopNames[item.stop_id] || "Unknown stop")}</td>
+          <td>${esc(student.full_name)}</td>
+          <td>${esc(student.student_code)}</td>
+          <td>${esc(stopNames[item.stop_id] || "Unknown stop")}</td>
           <td>
             ${student.is_active
               ? '<span class="status status-good">Active</span>'
@@ -441,26 +430,20 @@ async function loadRouteStudents() {
   }
 }
 
-
     (async () => {
-      await requireLogin();
-
-      document.getElementById("trip-date").value = getLocalDate();
-
       try {
-        const me = await api("/api/me");
-
-        document.getElementById("who").textContent =
-          `${me.full_name} · ${me.role}`;
+        await initPage("operations", "Transport");
+        document.getElementById("trip-date").value = getLocalDate();
+        await loadRosterRoutes();
+        await loadTransport();
 
       } catch (error) {
-        document.getElementById("who").textContent = error.message;
+        document.getElementById("message").textContent = error.message;
       }
-
-      await loadRosterRoutes();
-
-      await loadTransport();
     })();
+
+
+
   </script>
 </body>
 </html>

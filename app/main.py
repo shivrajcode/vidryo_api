@@ -1,10 +1,9 @@
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import get_settings
@@ -20,17 +19,8 @@ from app.modules.operations.router import router as operations_router
 from app.modules.report_cards.router import router as report_cards_router
 from app.routers.system import router as system_router
 
-# React app (web/), built with `npm run build` into web/dist.
-WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
-
-NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>Vidyro</title>
-<body style="font-family:system-ui;max-width:560px;margin:64px auto;padding:0 16px;line-height:1.5">
-<h1>Vidyro API is running</h1>
-<p>The React frontend has not been built yet. Either run it in dev mode
-(<code>cd web &amp;&amp; npm install &amp;&amp; npm run dev</code>, then open http://localhost:5173),
-or build it once (<code>cd web &amp;&amp; npm run build</code>) and reload this page.</p>
-<p>API docs: <a href="/docs">/docs</a></p></body>"""
-
+# Existing HTML, CSS and JavaScript frontend.
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -81,33 +71,25 @@ def create_app() -> FastAPI:
 
 
 def mount_frontend(app: FastAPI) -> None:
-    """Serve the built React app: hashed files under /assets are cached for a year,
-    every other non-API path gets index.html so client-side routes work on reload."""
+    """Serve the existing HTML, CSS and JavaScript frontend."""
+
+    if not FRONTEND_DIR.is_dir():
+        raise RuntimeError(
+            f"Frontend directory not found: {FRONTEND_DIR}"
+        )
 
     @app.middleware("http")
     async def cache_headers(request: Request, call_next):
         response = await call_next(request)
-        path = request.url.path
-        if path.startswith("/assets/"):
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        elif not path.startswith("/api"):
+        if not request.url.path.startswith("/api"):
             response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
-    if (WEB_DIST / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
-
-    @app.get("/{path:path}", include_in_schema=False)
-    async def spa(path: str):
-        if path == "api" or path.startswith("api/"):
-            raise HTTPException(status_code=404, detail="Not Found")
-        index = WEB_DIST / "index.html"
-        if not index.is_file():
-            return HTMLResponse(NOT_BUILT_PAGE)
-        file = (WEB_DIST / path).resolve()
-        if path and file.is_file() and file.is_relative_to(WEB_DIST.resolve()):
-            return FileResponse(file)  # favicon.svg and other files in web/public
-        return FileResponse(index)
+    app.mount(
+        "/",
+        StaticFiles(directory=FRONTEND_DIR, html=True),
+        name="frontend",
+    )
 
 
 app = create_app()

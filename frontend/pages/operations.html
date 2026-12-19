@@ -6,16 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vidyro — Operations Assistants</title>
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="expect" href="#shell-ready" blocking="render" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 </head>
 <body>
-  <header class="topbar">
-    <strong>Vidyro — Operations</strong>
-    <span id="who" class="muted"></span>
-    <button class="link" onclick="logout()">Sign out</button>
-  </header>
 
-  <main class="container">
-    <h2>Operations Assistants</h2>
+
+  <main id="page" class="container">
+      <h2>Operations Assistants</h2>
     <p class="muted">Choose an assistant available to your account.</p>
 
     <ul class="modules">
@@ -37,17 +35,15 @@
     <p><a href="/dashboard.html">← Back to main dashboard</a></p>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <div id="shell-ready" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.min.js"></script>
 
   <script>
     async function loadOperations() {
-      await requireLogin();
-
       try {
-        const me = await api("/api/me");
-        document.getElementById("who").textContent =
-          `${me.full_name} · ${me.role}`;
+        const me = await initPage("operations", "Operations");
 
         const assistants = ["transport", "reception", "library", "canteen"];
         let visibleCount = 0;
@@ -57,8 +53,13 @@
             await api(`/api/operations/${assistant}`);
             document.getElementById(`${assistant}-link`).hidden = false;
             visibleCount++;
+
           } catch (error) {
-            // This account does not have access to this assistant.
+            console.error(`Assistant check failed: ${assistant}`, error);
+            if (assistant === "transport") {
+              document.getElementById("message").textContent =
+                `Transport error: ${error.message}`;
+            }
           }
         }
 

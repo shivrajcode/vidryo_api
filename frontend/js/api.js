@@ -9,7 +9,23 @@ let _cfg = null;
 //   config (public keys) per tab, the signed-in user (/api/me) until sign-out.
 const CONFIG_KEY = "vidyro.config";
 const ME_KEY = "vidyro.me";
+const SCHOOL_KEY = "vidyro.selectedSchool";
 
+function getSelectedSchoolId() {
+  try {
+    return localStorage.getItem(SCHOOL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setSelectedSchoolId(schoolId) {
+  try {
+    localStorage.setItem(SCHOOL_KEY, schoolId);
+  } catch {
+    console.error("Unable to save selected school.");
+  }
+}
 function readCache(store, key) {
   try { return JSON.parse(store.getItem(key)); } catch { return null; }
 }
@@ -20,7 +36,13 @@ function writeCache(store, key, value) {
 function getCachedMe() { return readCache(localStorage, ME_KEY); }
 function setCachedMe(me) { writeCache(localStorage, ME_KEY, me); }
 function clearSessionCache() {
-  try { localStorage.removeItem(ME_KEY); sessionStorage.removeItem(CONFIG_KEY); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(ME_KEY);
+    localStorage.removeItem(SCHOOL_KEY);
+    sessionStorage.removeItem(CONFIG_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 async function getConfig() {
@@ -54,29 +76,51 @@ async function getAccessToken() {
 }
 
 // Call a FastAPI endpoint, e.g. api("/api/me") or api("/api/ai/run", { method: "POST", body: {...} })
-async function api(path, { method = "GET", body } = {}) {
+async function api(path, { method = "GET", body, headers: extraHeaders = {} } = {}) {
   const token = await getAccessToken();
+
+  const me = getCachedMe();
+  const selectedSchoolId = getSelectedSchoolId();
+
+  const requestHeaders = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  // Automatically attach the selected school for Super Admin.
+  if (me?.role === "super_admin" && selectedSchoolId) {
+    requestHeaders["X-School-ID"] = selectedSchoolId;
+  }
+
+  // Allow explicitly supplied headers to override defaults.
+  Object.assign(requestHeaders, extraHeaders);
+
   const res = await fetch(path, {
     method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    headers: requestHeaders,
     body: body ? JSON.stringify(body) : undefined,
   });
+
   if (res.status === 401) {
     clearSessionCache();
     window.location.href = "/index.html";
     throw new Error("Please sign in again");
   }
+
   const data = await res.json().catch(() => null);
+
   if (!res.ok) {
     const detail = data && data.detail;
-    const msg = Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail;
+    const msg = Array.isArray(detail)
+      ? detail.map((d) => d.msg).join("; ")
+      : detail;
+
     throw new Error(msg || `Request failed (${res.status})`);
   }
+
   return data;
 }
+
 
 async function requireLogin() {
   if (await getAccessToken()) return true;

@@ -41,10 +41,27 @@ async def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
 
     sb = get_supabase()
+    token_received = creds.credentials
+
+    print("TOKEN DIAGNOSTIC:", {
+        "length": len(token_received),
+        "dot_count": token_received.count("."),
+        "starts_with_bearer": token_received.lower().startswith("bearer "),
+        "contains_spaces": " " in token_received,
+        "starts_with_jwt_header": token_received.startswith("eyJ"),
+    })
     try:
         result = await sb.auth.get_claims(creds.credentials)
-    except Exception:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+    except Exception as exc:
+        print(
+            "SUPABASE TOKEN VALIDATION ERROR:",
+            type(exc).__name__,
+            str(exc),
+        )
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Invalid or expired token",
+        )
     sub = (result or {}).get("claims", {}).get("sub")
     if not sub:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")

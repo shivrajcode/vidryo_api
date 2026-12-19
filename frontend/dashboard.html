@@ -19,6 +19,20 @@
       </div>
       <div class="quick-actions" id="quick-actions"></div>
     </section>
+    <section id="school-selector-section" class="panel" hidden>
+  <div class="panel-head">
+    <h3>Selected School</h3>
+  </div>
+  <div class="panel-body">
+    <label for="school-selector">Choose a school</label>
+    <select id="school-selector">
+      <option value="">Loading schools...</option>
+    </select>
+    <p class="muted small" id="school-selector-message">
+      Select a school to access its data.
+    </p>
+  </div>
+</section>
 
     <p id="error" class="error" hidden></p>
 
@@ -58,13 +72,68 @@
         icon: "chat", owner: "Samir", roles: ["parent", "student"] },
       { title: "Notifications", desc: "Absence, attendance not marked and fee-due alerts.",
         icon: "bell", owner: "Samir", roles: ["school_admin", "teacher", "parent"] },
-      { title: "Transport, reception, library, canteen", desc: "Bus alerts, pickups, book search, allergens.",
-        icon: "bus", owner: "Anuj", roles: ["parent", "student", "staff", "school_admin", "teacher"] },
+      { title: "Operations", desc: "Transport, Reception, Library and Canteen.",
+        href: "/pages/operations.html", icon: "bus", roles: ["super_admin", "school_admin", "staff", "teacher", "parent", "student"] },
       { title: "Finance & HR drafts", desc: "Fee reminders, vouchers, payroll checks, leave cover.",
         icon: "wallet", owner: "Rojesh", roles: ["accountant", "school_admin"] },
       { title: "Monitoring & test runner", desc: "AI response times and shared test results.",
         icon: "pulse", owner: "Raj Krishna", roles: ["super_admin"] },
     ];
+
+    async function loadSchoolSelector(me) {
+  const section = document.getElementById("school-selector-section");
+  const selector = document.getElementById("school-selector");
+  const message = document.getElementById("school-selector-message");
+
+  // Only Super Admin can select a school.
+  if (me.role !== "super_admin") {
+    section.hidden = true;
+    return;
+  }
+
+  section.hidden = false;
+  message.textContent = "Loading active schools...";
+
+  try {
+    const schools = await api("/api/schools");
+    const savedSchoolId = getSelectedSchoolId();
+
+    selector.innerHTML = `
+      <option value="">Select a school</option>
+      ${schools.map(school => `
+        <option value="${esc(school.id)}">
+          ${esc(school.name)} (${esc(school.code)})
+        </option>
+      `).join("")}
+    `;
+
+    if (savedSchoolId && schools.some(s => s.id === savedSchoolId)) {
+      selector.value = savedSchoolId;
+    } else {
+      selector.value = "";
+      setSelectedSchoolId("");
+    }
+
+    message.textContent = selector.value
+      ? "School selected. Its data will be used across Vidyro."
+      : "Please select a school to continue.";
+
+    selector.onchange = () => {
+      const schoolId = selector.value;
+
+      setSelectedSchoolId(schoolId);
+
+      message.textContent = schoolId
+        ? "School selected. Reloading Dashboard..."
+        : "Please select a school to continue.";
+
+      window.location.reload();
+    };
+
+  } catch (error) {
+    message.textContent = `Unable to load schools: ${error.message}`;
+  }
+}
 
     const fmtInt = (n) => Number(n || 0).toLocaleString();
     const fmtUsd = (n) => "$" + Number(n || 0).toFixed(Number(n) && Number(n) < 1 ? 4 : 2);
@@ -217,6 +286,8 @@
       const errorEl = document.getElementById("error");
       try {
         const me = await initPage("dashboard", "Dashboard");
+
+        await loadSchoolSelector(me);
         document.getElementById("today").textContent = new Date().toLocaleDateString(undefined,
           { weekday: "long", year: "numeric", month: "long", day: "numeric" });
         document.getElementById("greeting").textContent = greeting(me.full_name);
@@ -227,6 +298,8 @@
         }[me.role] || "Here is what is available for you.";
         renderQuickActions(me);
         renderModules(me);
+        console.log("Logged-in role:", me.role);
+console.log("Operations module:", MODULES.find(m => m.title === "Operations"));
         if (ADMIN.includes(me.role)) await loadAdmin(me);
         else if (me.role === "teacher") await loadTeacher();
         else await loadOther(me);
