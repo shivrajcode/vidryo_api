@@ -1,5 +1,4 @@
-from fastapi import APIRouter
-
+from fastapi import APIRouter, HTTPException
 from app.core.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.demo import DEMO_ACCOUNTS
@@ -44,3 +43,24 @@ async def me(user: CurrentUser) -> dict:
         "full_name": user.full_name,
         "preferred_language": user.preferred_language,
     }
+
+@router.get("/schools")
+async def list_schools(
+    user: CurrentUser,
+) -> list[dict]:
+    if user.role != "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only Super Admin can list all schools",
+        )
+
+    result = await (
+        get_supabase()
+        .table("schools")
+        .select("id, name, code")
+        .eq("is_active", True)
+        .order("name")
+        .execute()
+    )
+
+    return result.data or []
