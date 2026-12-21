@@ -1,0 +1,12 @@
+.print-page { background: #fff; min-height: 100vh; }
+.print-toolbar { display: flex; gap: 14px; align-items: center; max-width: 760px; margin: 0 auto; padding: 18px 0 0; }
+.print-empty { text-align: center; padding: 40px; }
+.sheet { max-width: 760px; margin: 24px auto; padding: 32px; border: 1px solid var(--border); page-break-after: always; }
+.sheet header { text-align: center; border-bottom: 2px solid var(--text); margin-bottom: 16px; }
+.sheet .marks { margin: 12px 0; }
+.sheet .comment-text { border: 1px solid var(--border); padding: 12px; border-radius: 6px; line-height: 1.5; }
+.sheet footer { display: flex; justify-content: space-between; margin-top: 48px; font-size: 14px; }
+@media print {
+  .no-print { display: none !important; }
+  .sheet { border: 0; margin: 0 auto; }
+}
