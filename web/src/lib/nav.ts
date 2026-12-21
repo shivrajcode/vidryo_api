@@ -17,6 +17,13 @@ export const NAV: NavItem[] = [
   { id: "playground", label: "AI playground", to: "/app/playground", icon: "spark", roles: ["super_admin"] },
   { id: "cost-meter", label: "AI cost meter", to: "/app/cost-meter", icon: "gauge",
     roles: ["super_admin", "school_admin"] },
+  {
+    id: "library",
+    label: "Library Assistant",
+    to: "/app/library",
+    icon: "doc",
+    roles: ["super_admin", "school_admin", "teacher", "parent", "student"],
+  },
 ];
 
 // Modules other interns are building; shown as "coming soon".

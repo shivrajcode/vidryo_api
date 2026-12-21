@@ -22,6 +22,7 @@ from app.core.supabase import get_supabase
 from app.core.auth import CurrentUser, User
 from app.modules.operations.permissions import require_assistant_access
 
+from app.modules.operations.library import search_books, get_library_loans
 router = APIRouter()
 
 
@@ -78,36 +79,98 @@ async def transport_access(
 
 @router.get("/reception")
 async def reception_access(
+    school_id: SchoolContext,
     user: User = Depends(check_assistant_access("reception")),
 ) -> dict:
     return {
         "assistant": "reception",
         "access": "granted",
         "role": user.role,
+        "school_id": str(school_id),
         "read_only": True,
     }
 
 
 @router.get("/library")
 async def library_access(
+    school_id: SchoolContext,
     user: User = Depends(check_assistant_access("library")),
 ) -> dict:
     return {
         "assistant": "library",
         "access": "granted",
         "role": user.role,
+        "school_id": str(school_id),
         "read_only": True,
     }
 
 
+@router.get("/library/books")
+async def search_library_books(
+    school_id: SchoolContext,
+    q: str | None = None,
+    category: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    user: User = Depends(check_assistant_access("library")),
+) -> list[dict]:
+    """Search books in the selected school's Library."""
+
+    return await search_books(
+        school_id=school_id,
+        query=q,
+        category=category,
+        page=page,
+        page_size=page_size,
+    )
+
+@router.get("/library/my-loans")
+async def my_library_loans(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("library")),
+) -> list[dict]:
+    """Return the authenticated parent's or student's own Library loans."""
+
+    if user.role not in {"parent", "student"}:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This endpoint is only for parents and students",
+        )
+
+    return await get_library_loans(
+        school_id=school_id,
+        user=user,
+    )
+
+
+@router.get("/library/loans")
+async def school_library_loans(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("library")),
+) -> list[dict]:
+    """Return school-wide Library loans to authorized administrators and staff."""
+
+    if user.role not in {"school_admin", "super_admin", "staff"}:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You cannot view school-wide Library loans",
+        )
+
+    return await get_library_loans(
+        school_id=school_id,
+        user=user,
+    )
+
 @router.get("/canteen")
 async def canteen_access(
+    school_id: SchoolContext,
     user: User = Depends(check_assistant_access("canteen")),
 ) -> dict:
     return {
         "assistant": "canteen",
         "access": "granted",
         "role": user.role,
+        "school_id": str(school_id),
         "read_only": True,
     }
 

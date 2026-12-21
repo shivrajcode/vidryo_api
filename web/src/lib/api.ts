@@ -1,3 +1,4 @@
+import { getGlobalSelectedSchoolId } from "./schoolSelection";
 // Talks to the FastAPI backend. Login uses Supabase Auth in the browser
 // (publishable key only); every data request goes to FastAPI with the user's token.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -93,6 +94,9 @@ export async function api<T = unknown>(path: string, { method = "GET", body, sig
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(getGlobalSelectedSchoolId()
+        ? { "X-School-ID": getGlobalSelectedSchoolId()! }
+        : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

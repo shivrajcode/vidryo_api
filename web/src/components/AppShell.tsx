@@ -7,6 +7,7 @@ import type { Role } from "../lib/types";
 import { Icon } from "./Icon";
 import { preloadPage } from "../pages/lazy";
 import { PageLoader } from "./ui";
+import { useSchoolContext } from "../lib/schoolContext";
 
 const TitleContext = createContext<(t: string) => void>(() => {});
 
@@ -22,6 +23,13 @@ export function usePageTitle(title: string) {
 // Signed-in layout: the sidebar and app bar stay mounted while pages change below them.
 export function AppShell() {
   const { status, me, signOut } = useAuth();
+const {
+  schools,
+  selectedSchoolId,
+  loading: schoolsLoading,
+  error: schoolsError,
+  selectSchool,
+} = useSchoolContext();
   const location = useLocation();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
@@ -119,6 +127,32 @@ export function AppShell() {
               <span className="muted small">{me ? me.school_name || "All schools · platform" : " "}</span>
             </div>
             <div className="appbar-user">
+{me?.role === "super_admin" && (
+  <div className="school-context-control">
+    <label className="sr-only" htmlFor="global-school-selector">
+      Select school
+    </label>
+    <select
+      id="global-school-selector"
+      value={selectedSchoolId ?? ""}
+      onChange={(e) => selectSchool(e.target.value || null)}
+      disabled={schoolsLoading || Boolean(schoolsError)}
+      aria-label="Global school context"
+    >
+      <option value="">
+        {schoolsLoading ? "Loading schools…" : "No school selected"}
+      </option>
+      {schools.map((school) => (
+        <option key={school.id} value={school.id}>
+          {school.name} ({school.code})
+        </option>
+      ))}
+    </select>
+    {schoolsError && (
+      <span className="small" title={schoolsError}>Schools unavailable</span>
+    )}
+  </div>
+)}
               {me ? (
                 <span className={`role-pill role-${me.role}`}>{roleLabel(me.role)}</span>
               ) : (

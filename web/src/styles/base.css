@@ -234,6 +234,40 @@ th { color: var(--muted); font-weight: 600; }
 .appbar-title h1 { margin: 0; font-size: 18px; line-height: 1.3; }
 .appbar-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appbar-user { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.school-context-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.school-context-control select {
+  min-width: 190px;
+  max-width: 260px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.school-context-control select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .icon-btn {
   display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
   background: transparent; color: var(--muted); border-radius: 8px;
