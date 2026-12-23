@@ -55,3 +55,9 @@ class TransportStatusResponse(BaseModel):
     bus_location: BusLocationResponse | None
     estimated_arrival_minutes: int | None = None
     eta_message: str | None = None
+
+
+class LibraryBorrowRequestCreate(BaseModel):
+    """A student's request to borrow a Library book."""
+
+    book_id: UUID

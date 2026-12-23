@@ -1,7 +1,6 @@
 # Book search and availability
 
 """Read-only Library Assistant business logic (owner: Anuj)."""
-import asyncio
 import re
 from uuid import UUID
 from fastapi import HTTPException, status
@@ -109,9 +108,8 @@ async def get_library_loans(school_id: UUID, user: User) -> list[dict]:
             "Your role cannot view Library loans",
         )
 
-    sb = get_supabase()
-
     try:
+        sb = get_supabase()
         student_ids: list[str] = []
 
         # Parents: find only their linked children in the selected school.
@@ -184,7 +182,6 @@ async def get_library_loans(school_id: UUID, user: User) -> list[dict]:
 
         if user.role in personal_roles:
             loans_query = loans_query.in_("student_id", student_ids)
-
         loans_result = await loans_query.execute()
         loans = loans_result.data or []
 
@@ -203,30 +200,44 @@ async def get_library_loans(school_id: UUID, user: User) -> list[dict]:
             if row.get("student_id")
         })
 
-        books_result = await (
-            sb.table("library_books")
-            .select("id, title, author")
-            .eq("school_id", str(school_id))
-            .in_("id", book_ids)
-            .execute()
-        )
+        books = []
 
-        students_result = await (
-            sb.table("students")
-            .select("id, full_name, student_code")
-            .eq("school_id", str(school_id))
-            .in_("id", loan_student_ids)
-            .execute()
-        )
+        for start in range(0, len(book_ids), 20):
+            batch_ids = book_ids[start:start + 20]
+
+            books_result = await (
+                sb.table("library_books")
+                .select("id, title, author")
+                .eq("school_id", str(school_id))
+                .in_("id", batch_ids)
+                .execute()
+            )
+
+            books.extend(books_result.data or [])
+
+        student_rows = []
+
+        for start in range(0, len(loan_student_ids), 20):
+            batch_ids = loan_student_ids[start:start + 20]
+
+            students_result = await (
+                sb.table("students")
+                .select("id, full_name, student_code")
+                .eq("school_id", str(school_id))
+                .in_("id", batch_ids)
+                .execute()
+            )
+
+            student_rows.extend(students_result.data or [])
 
         books = {
             str(row["id"]): row
-            for row in (books_result.data or [])
+            for row in books
         }
 
         students = {
             str(row["id"]): row
-            for row in (students_result.data or [])
+            for row in student_rows
         }
 
         today = date.today()
@@ -266,151 +277,182 @@ async def get_library_loans(school_id: UUID, user: User) -> list[dict]:
 
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Unable to retrieve Library loans",
+        ) from exc
+
+async def create_library_borrow_request(
+    school_id: UUID,
+    user: User,
+    book_id: UUID,
+) -> dict:
+    """Create a pending borrowing request for the authenticated student."""
+
+    if user.role != "student":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only students can submit Library borrowing requests",
         )
 
-class LoanMockQuery:
-    def __init__(self, table_name, database):
-        self.table_name = table_name
-        self.database = database
-        self.filters = {}
-        self.in_filters = {}
-        self.limit_value = None
+    try:
+        sb = get_supabase()
 
-    def select(self, *args, **kwargs):
-        return self
+        students_result = await (
+            sb.table("students")
+            .select("id")
+            .eq("profile_id", str(user.id))
+            .eq("school_id", str(school_id))
+            .eq("is_active", True)
+            .limit(2)
+            .execute()
+        )
 
-    def eq(self, column, value):
-        self.filters[column] = value
-        return self
+        students = students_result.data or []
 
-    def in_(self, column, values):
-        self.in_filters[column] = list(values)
-        return self
+        if not students:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "No active student record was found",
+            )
 
-    def limit(self, value):
-        self.limit_value = value
-        return self
+        if len(students) > 1:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Your student record is ambiguous",
+            )
 
-    def order(self, *args, **kwargs):
-        return self
+        student_id = students[0]["id"]
 
-    async def execute(self):
-        rows = self.database.get(self.table_name, [])
+        book_result = await (
+            sb.table("library_books")
+            .select("id, available_copies")
+            .eq("id", str(book_id))
+            .eq("school_id", str(school_id))
+            .limit(1)
+            .execute()
+        )
 
-        for column, value in self.filters.items():
-            rows = [
-                row for row in rows
-                if str(row.get(column)) == str(value)
-            ]
+        books = book_result.data or []
 
-        for column, values in self.in_filters.items():
-            rows = [
-                row for row in rows
-                if str(row.get(column)) in {str(v) for v in values}
-            ]
+        if not books:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Book not found in the selected school's Library",
+            )
 
-        return SimpleNamespace(data=rows[:self.limit_value] if self.limit_value else rows)
+        if int(books[0].get("available_copies") or 0) < 1:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "This book is currently unavailable",
+            )
 
-
-class LoanMockSupabase:
-    def __init__(self, database):
-        self.database = database
-        self.queries = []
-
-    def table(self, name):
-        query = LoanMockQuery(name, self.database)
-        self.queries.append(query)
-        return query
-
-
-def test_parent_sees_only_linked_children_loans(monkeypatch):
-    school_id = uuid4()
-    parent_id = uuid4()
-    child_id = uuid4()
-    unrelated_student_id = uuid4()
-    book_id = uuid4()
-
-    database = {
-        "parent_students": [
-            {
-                "parent_profile_id": str(parent_id),
-                "student_id": str(child_id),
-                "school_id": str(school_id),
-            },
-        ],
-        "students": [
-            {
-                "id": str(child_id),
-                "school_id": str(school_id),
-                "is_active": True,
-                "full_name": "Linked Child",
-                "student_code": "CHILD001",
-            },
-            {
-                "id": str(unrelated_student_id),
-                "school_id": str(school_id),
-                "is_active": True,
-                "full_name": "Unrelated Student",
-                "student_code": "OTHER001",
-            },
-        ],
-        "library_loans": [
-            {
-                "id": "loan-linked",
+        result = await (
+            sb.table("library_borrow_requests")
+            .insert({
                 "school_id": str(school_id),
                 "book_id": str(book_id),
-                "student_id": str(child_id),
-                "issued_on": "2026-12-01",
-                "due_on": "2026-12-30",
-                "returned_on": None,
-            },
-            {
-                "id": "loan-unrelated",
-                "school_id": str(school_id),
-                "book_id": str(book_id),
-                "student_id": str(unrelated_student_id),
-                "issued_on": "2026-12-01",
-                "due_on": "2026-12-30",
-                "returned_on": None,
-            },
-        ],
-        "library_books": [
-            {
-                "id": str(book_id),
-                "school_id": str(school_id),
-                "title": "Python Basics",
-                "author": "Test Author",
-            },
-        ],
-    }
+                "student_id": str(student_id),
+                "status": "pending",
+            })
+            .select(
+                "id, book_id, student_id, status, requested_at"
+            )
+            .single()
+            .execute()
+        )
 
-    mock = LoanMockSupabase(database)
-    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+        return result.data
 
-    parent = User(
-        id=parent_id,
-        school_id=school_id,
-        role="parent",
-        full_name="Test Parent",
-        preferred_language="en",
-    )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        error_message = str(exc).lower()
 
-    loans = asyncio.run(
-        library.get_library_loans(school_id, parent)
-    )
+        if "library_borrow_requests_pending_unique" in error_message:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "You already have a pending request for this book",
+            )
 
-    assert len(loans) == 1
-    assert loans[0]["id"] == "loan-linked"
-    assert loans[0]["student_name"] == "Linked Child"
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Unable to submit the Library borrowing request",
+        )
 
-    loan_query = next(
-        query for query in mock.queries
-        if query.table_name == "library_loans"
-    )
 
-    assert loan_query.in_filters["student_id"] == [str(child_id)]
-    assert loan_query.filters["school_id"] == str(school_id)
+async def get_pending_library_borrow_requests(
+    school_id: UUID,
+) -> list[dict]:
+    """Return pending borrowing requests for the selected school."""
+
+    try:
+        sb = get_supabase()
+
+        requests_result = await (
+            sb.table("library_borrow_requests")
+            .select("id, book_id, student_id, status, requested_at")
+            .eq("school_id", str(school_id))
+            .eq("status", "pending")
+            .execute()
+        )
+
+        requests = requests_result.data or []
+
+        if not requests:
+            return []
+
+        book_ids = list({row["book_id"] for row in requests})
+        student_ids = list({row["student_id"] for row in requests})
+
+        books = {}
+        for i in range(0, len(book_ids), 20):
+            batch_ids = book_ids[i:i + 20]
+            books_result = await (
+                sb.table("library_books")
+                .select("id, title, author, available_copies")
+                .eq("school_id", str(school_id))
+                .in_("id", batch_ids)
+                .execute()
+            )
+            for row in (books_result.data or []):
+                books[row["id"]] = row
+
+        students = {}
+        for i in range(0, len(student_ids), 20):
+            batch_ids = student_ids[i:i + 20]
+            students_result = await (
+                sb.table("students")
+                .select("id, full_name, student_code")
+                .eq("school_id", str(school_id))
+                .in_("id", batch_ids)
+                .execute()
+            )
+            for row in (students_result.data or []):
+                students[row["id"]] = row
+
+        result = []
+
+        for request in requests:
+            book = books.get(request["book_id"], {})
+            student = students.get(request["student_id"], {})
+
+            result.append({
+                **request,
+                "book_title": book.get("title"),
+                "author": book.get("author"),
+                "available_copies": book.get("available_copies"),
+                "student_name": student.get("full_name"),
+                "student_code": student.get("student_code"),
+            })
+
+        return result
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Unable to retrieve pending Library borrowing requests",
+        ) from exc

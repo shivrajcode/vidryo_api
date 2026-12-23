@@ -21,8 +21,15 @@ from fastapi import HTTPException, status
 from app.core.supabase import get_supabase
 from app.core.auth import CurrentUser, User
 from app.modules.operations.permissions import require_assistant_access
+from app.modules.operations.library import (
+    search_books,
+    get_library_loans,
+    create_library_borrow_request,
+    get_pending_library_borrow_requests,
+)
+from app.modules.operations.schemas import LibraryBorrowRequestCreate
 
-from app.modules.operations.library import search_books, get_library_loans
+
 router = APIRouter()
 
 
@@ -160,6 +167,40 @@ async def school_library_loans(
         school_id=school_id,
         user=user,
     )
+
+
+@router.get("/library/borrow-requests")
+async def list_pending_library_borrow_requests(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("library")),
+) -> list[dict]:
+    """List pending borrowing requests for authorized Library managers."""
+
+    if user.role not in {"staff", "school_admin", "super_admin"}:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You cannot view Library borrowing requests",
+        )
+
+    return await get_pending_library_borrow_requests(
+        school_id=school_id,
+    )
+
+
+@router.post("/library/borrow-requests", status_code=status.HTTP_201_CREATED)
+async def submit_library_borrow_request(
+    payload: LibraryBorrowRequestCreate,
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("library")),
+) -> dict:
+    """Submit a borrowing request for the authenticated student."""
+
+    return await create_library_borrow_request(
+        school_id=school_id,
+        user=user,
+        book_id=payload.book_id,
+    )
+
 
 @router.get("/canteen")
 async def canteen_access(

@@ -1,5 +1,6 @@
 import asyncio
 import pytest
+from fastapi import HTTPException
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -9,6 +10,8 @@ from app.core.auth import User, get_current_user
 from app.main import app
 import app.modules.operations.library as library
 
+
+from app.modules.operations.library import get_pending_library_borrow_requests
 
 class MockLibraryQuery:
     def __init__(self, rows):
@@ -66,7 +69,6 @@ def test_library_search_filters_selected_school(monkeypatch):
     school_id = uuid4()
     rows = [{"id": str(uuid4()), "title": "Python Basics"}]
     mock = MockLibrarySupabase(rows)
-
     monkeypatch.setattr(library, "get_supabase", lambda: mock)
     app.dependency_overrides[get_current_user] = lambda: make_user(school_id)
 
@@ -529,3 +531,378 @@ def test_unauthorized_roles_cannot_view_library_loans(monkeypatch, role):
         )
 
     assert exc.value.status_code == 403
+
+class BorrowRequestMockQuery:
+    def __init__(self, table_name, database):
+        self.table_name = table_name
+        self.database = database
+        self.filters = {}
+        self.insert_data = None
+        self.single_result = False
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def eq(self, column, value):
+        self.filters[column] = value
+        return self
+
+    def in_(self, column, values):
+        self.filters[column] = ("in", [str(value) for value in values])
+        return self
+
+    def limit(self, value):
+        return self
+
+    def insert(self, data):
+        self.insert_data = data
+        return self
+
+    def single(self):
+        self.single_result = True
+        return self
+
+    async def execute(self):
+        if self.insert_data is not None:
+            row = {
+                **self.insert_data,
+                "id": str(uuid4()),
+                "requested_at": "2026-12-21T10:00:00Z",
+            }
+            self.database.setdefault(self.table_name, []).append(row)
+            return SimpleNamespace(data=row)
+
+        rows = self.database.get(self.table_name, [])
+
+        for column, value in self.filters.items():
+            if isinstance(value, tuple) and value[0] == "in":
+                rows = [
+                    row for row in rows
+                    if str(row.get(column)) in value[1]
+                ]
+            else:
+                rows = [
+                    row for row in rows
+                    if str(row.get(column)) == str(value)
+                ]
+        return SimpleNamespace(data=rows)
+
+
+class BorrowRequestMockSupabase:
+    def __init__(self, database):
+        self.database = database
+        self.duplicate_request = False
+
+    def table(self, name):
+        query = BorrowRequestMockQuery(name, self.database)
+
+        if name == "library_borrow_requests" and self.duplicate_request:
+            def duplicate_insert(data):
+                raise Exception(
+                    "library_borrow_requests_pending_unique duplicate key"
+                )
+
+            query.insert = duplicate_insert
+
+        return query
+
+
+def test_student_can_submit_library_borrow_request(monkeypatch):
+    school_id = uuid4()
+    student_profile_id = uuid4()
+    student_id = uuid4()
+    book_id = uuid4()
+
+    database = {
+        "students": [
+            {
+                "id": str(student_id),
+                "profile_id": str(student_profile_id),
+                "school_id": str(school_id),
+                "is_active": True,
+            }
+        ],
+        "library_books": [
+            {
+                "id": str(book_id),
+                "school_id": str(school_id),
+                "available_copies": 3,
+            }
+        ],
+        "library_borrow_requests": [],
+    }
+
+    mock = BorrowRequestMockSupabase(database)
+    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+
+    student = User(
+        id=student_profile_id,
+        school_id=school_id,
+        role="student",
+        full_name="Test Student",
+        preferred_language="en",
+    )
+
+    result = asyncio.run(
+        library.create_library_borrow_request(
+            school_id=school_id,
+            user=student,
+            book_id=book_id,
+        )
+    )
+
+    assert result["book_id"] == str(book_id)
+    assert result["student_id"] == str(student_id)
+    assert result["status"] == "pending"
+    assert len(database["library_borrow_requests"]) == 1
+
+@pytest.mark.asyncio
+async def test_get_pending_library_borrow_requests(monkeypatch):
+    school_id = uuid4()
+    book_id = uuid4()
+    student_id = uuid4()
+    request_id = uuid4()
+
+    database = {
+        "library_borrow_requests": [
+            {
+                "id": str(request_id),
+                "school_id": str(school_id),
+                "book_id": str(book_id),
+                "student_id": str(student_id),
+                "status": "pending",
+                "requested_at": "2026-12-22T09:00:00",
+            }
+        ],
+        "library_books": [
+            {
+                "id": str(book_id),
+                "school_id": str(school_id),
+                "title": "Mathematics",
+                "author": "Test Author",
+                "available_copies": 3,
+            }
+        ],
+        "students": [
+            {
+                "id": str(student_id),
+                "school_id": str(school_id),
+                "full_name": "Test Student",
+                "student_code": "TEST-001",
+            }
+        ],
+    }
+
+    monkeypatch.setattr(
+        "app.modules.operations.library.get_supabase",
+        lambda: BorrowRequestMockSupabase(database),
+    )
+
+    result = await get_pending_library_borrow_requests(school_id)
+
+    assert len(result) == 1
+    assert result[0]["id"] == str(request_id)
+    assert result[0]["status"] == "pending"
+    assert result[0]["book_title"] == "Mathematics"
+    assert result[0]["student_name"] == "Test Student"
+    assert result[0]["available_copies"] == 3
+
+def test_non_student_cannot_submit_library_borrow_request(monkeypatch):
+    school_id = uuid4()
+
+    user = User(
+        id=uuid4(),
+        school_id=school_id,
+        role="parent",
+        full_name="Test Parent",
+        preferred_language="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            library.create_library_borrow_request(
+                school_id=school_id,
+                user=user,
+                book_id=uuid4(),
+            )
+        )
+
+    assert exc.value.status_code == 403
+
+def test_student_without_active_record_cannot_submit_request(monkeypatch):
+    school_id = uuid4()
+    student_profile_id = uuid4()
+
+    database = {
+        "students": [],
+        "library_books": [],
+        "library_borrow_requests": [],
+    }
+
+    mock = BorrowRequestMockSupabase(database)
+    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+
+    student = User(
+        id=student_profile_id,
+        school_id=school_id,
+        role="student",
+        full_name="Unlinked Student",
+        preferred_language="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            library.create_library_borrow_request(
+                school_id=school_id,
+                user=student,
+                book_id=uuid4(),
+            )
+        )
+
+    assert exc.value.status_code == 403
+
+def test_student_cannot_request_book_from_another_school(monkeypatch):
+    school_id = uuid4()
+    another_school_id = uuid4()
+    student_profile_id = uuid4()
+    student_id = uuid4()
+    book_id = uuid4()
+
+    database = {
+        "students": [
+            {
+                "id": str(student_id),
+                "profile_id": str(student_profile_id),
+                "school_id": str(school_id),
+                "is_active": True,
+            }
+        ],
+        "library_books": [
+            {
+                "id": str(book_id),
+                "school_id": str(another_school_id),
+                "available_copies": 3,
+            }
+        ],
+        "library_borrow_requests": [],
+    }
+
+    mock = BorrowRequestMockSupabase(database)
+    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+
+    student = User(
+        id=student_profile_id,
+        school_id=school_id,
+        role="student",
+        full_name="Test Student",
+        preferred_language="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            library.create_library_borrow_request(
+                school_id=school_id,
+                user=student,
+                book_id=book_id,
+            )
+        )
+
+    assert exc.value.status_code == 404
+    assert database["library_borrow_requests"] == []
+
+def test_student_cannot_request_unavailable_book(monkeypatch):
+    school_id = uuid4()
+    student_profile_id = uuid4()
+    student_id = uuid4()
+    book_id = uuid4()
+
+    database = {
+        "students": [
+            {
+                "id": str(student_id),
+                "profile_id": str(student_profile_id),
+                "school_id": str(school_id),
+                "is_active": True,
+            }
+        ],
+        "library_books": [
+            {
+                "id": str(book_id),
+                "school_id": str(school_id),
+                "available_copies": 0,
+            }
+        ],
+        "library_borrow_requests": [],
+    }
+
+    mock = BorrowRequestMockSupabase(database)
+    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+
+    student = User(
+        id=student_profile_id,
+        school_id=school_id,
+        role="student",
+        full_name="Test Student",
+        preferred_language="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            library.create_library_borrow_request(
+                school_id=school_id,
+                user=student,
+                book_id=book_id,
+            )
+        )
+
+    assert exc.value.status_code == 409
+    assert database["library_borrow_requests"] == []
+
+def test_duplicate_pending_borrow_request_returns_conflict(monkeypatch):
+    school_id = uuid4()
+    student_profile_id = uuid4()
+    student_id = uuid4()
+    book_id = uuid4()
+
+    database = {
+        "students": [
+            {
+                "id": str(student_id),
+                "profile_id": str(student_profile_id),
+                "school_id": str(school_id),
+                "is_active": True,
+            }
+        ],
+        "library_books": [
+            {
+                "id": str(book_id),
+                "school_id": str(school_id),
+                "available_copies": 2,
+            }
+        ],
+        "library_borrow_requests": [],
+    }
+
+    mock = BorrowRequestMockSupabase(database)
+    mock.duplicate_request = True
+
+    monkeypatch.setattr(library, "get_supabase", lambda: mock)
+
+    student = User(
+        id=student_profile_id,
+        school_id=school_id,
+        role="student",
+        full_name="Test Student",
+        preferred_language="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            library.create_library_borrow_request(
+                school_id=school_id,
+                user=student,
+                book_id=book_id,
+            )
+        )
+
+    assert exc.value.status_code == 409

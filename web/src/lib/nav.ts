@@ -12,17 +12,40 @@ export interface NavItem {
 // Pages that exist today. roles = who may open them.
 export const NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", to: "/app", icon: "home", roles: "*" },
-  { id: "report-cards", label: "Report cards", to: "/app/report-cards", icon: "doc",
-    roles: ["super_admin", "school_admin", "teacher"] },
-  { id: "playground", label: "AI playground", to: "/app/playground", icon: "spark", roles: ["super_admin"] },
-  { id: "cost-meter", label: "AI cost meter", to: "/app/cost-meter", icon: "gauge",
-    roles: ["super_admin", "school_admin"] },
+  {
+    id: "report-cards",
+    label: "Report cards",
+    to: "/app/report-cards",
+    icon: "doc",
+    roles: ["super_admin", "school_admin", "teacher"],
+  },
+  {
+    id: "playground",
+    label: "AI playground",
+    to: "/app/playground",
+    icon: "spark",
+    roles: ["super_admin"],
+  },
+  {
+    id: "cost-meter",
+    label: "AI cost meter",
+    to: "/app/cost-meter",
+    icon: "gauge",
+    roles: ["super_admin", "school_admin"],
+  },
   {
     id: "library",
     label: "Library Assistant",
     to: "/app/library",
     icon: "doc",
-    roles: ["super_admin", "school_admin", "teacher", "parent", "student"],
+    roles: [
+      "super_admin",
+      "school_admin",
+      "teacher",
+      "parent",
+      "student",
+      "staff",
+    ],
   },
 ];
 
