@@ -6,9 +6,11 @@ const loaders = {
   "report-cards": () => import("./ReportCards"),
   playground: () => import("./Playground"),
   "cost-meter": () => import("./CostMeter"),
+  library: () => import("./Library"),
   print: () => import("./ReportCardsPrint"),
 } as const;
 
+export const Library = lazy(loaders.library);
 export const preloadPage = (id: string) => {
   const load = loaders[id as keyof typeof loaders];
   if (load) void load();

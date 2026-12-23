@@ -16,3 +16,6 @@ venv/
 # Supabase local
 supabase/.temp/
 supabase/.branches/
+
+# Private synthetic demo account credentials
+private/

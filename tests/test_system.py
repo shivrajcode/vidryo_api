@@ -1,3 +1,6 @@
+from uuid import uuid4
+
+from app.core.auth import User, get_current_user
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -75,3 +78,79 @@ def test_spa_fallback_cannot_read_files_outside_dist():
         for path in ("/..%2F..%2F.env", "/%2e%2e/%2e%2e/.env", "/../app/main.py"):
             r = client.get(path)
             assert "SUPABASE" not in r.text and "create_app" not in r.text, path
+
+def test_super_admin_can_list_active_schools(monkeypatch):
+    import app.routers.system as system
+
+    school_rows = [
+        {"id": str(uuid4()), "name": "Alpha School", "code": "ALPHA"},
+        {"id": str(uuid4()), "name": "Beta School", "code": "BETA"},
+    ]
+
+    class MockQuery:
+        def select(self, fields):
+            assert fields == "id, name, code"
+            return self
+
+        def eq(self, field, value):
+            assert field == "is_active"
+            assert value is True
+            return self
+
+        def order(self, field):
+            assert field == "name"
+            return self
+
+        async def execute(self):
+            from types import SimpleNamespace
+            return SimpleNamespace(data=school_rows)
+
+    class MockSupabase:
+        def table(self, name):
+            assert name == "schools"
+            return MockQuery()
+
+    monkeypatch.setattr(system, "get_supabase", lambda: MockSupabase())
+
+    admin = User(
+        id=uuid4(),
+        school_id=None,
+        role="super_admin",
+        full_name="Super Admin",
+        preferred_language="en",
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: admin
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/schools")
+        assert response.status_code == 200
+        assert response.json() == school_rows
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_school_admin_cannot_list_all_schools():
+    admin = User(
+        id=uuid4(),
+        school_id=uuid4(),
+        role="school_admin",
+        full_name="School Admin",
+        preferred_language="en",
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: admin
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/schools")
+        assert response.status_code == 403
+        assert response.json()["detail"] == "Only Super Admin can list all schools"
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_schools_endpoint_requires_authentication():
+    with TestClient(app) as client:
+        response = client.get("/api/schools")
+    assert response.status_code == 401
+

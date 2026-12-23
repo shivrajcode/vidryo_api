@@ -5,7 +5,8 @@ import { PageLoader } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { navById } from "./lib/nav";
 import Landing from "./pages/Landing";
-import { CostMeter, Dashboard, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { CostMeter, Dashboard, Library, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { SchoolContextProvider } from "./lib/schoolContext";
 
 const Login = lazy(() => import("./pages/Login"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -16,9 +17,11 @@ const roles = (id: string) => navById(id)!.roles;
 function WithAuth() {
   return (
     <AuthProvider>
-      <Suspense fallback={<PageLoader />}>
-        <Outlet />
-      </Suspense>
+      <SchoolContextProvider>
+        <Suspense fallback={<PageLoader />}>
+          <Outlet />
+        </Suspense>
+      </SchoolContextProvider>
     </AuthProvider>
   );
 }
@@ -36,6 +39,7 @@ export default function App() {
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />
+              <Route path="library" element={<Library />} />
             </Route>
             {/* Printable sheets: no app shell around them. */}
             <Route path="app/report-cards/print" element={<RequireRole roles={roles("report-cards")}><ReportCardsPrint /></RequireRole>} />
