@@ -38,6 +38,133 @@ from app.modules.finance_hr.schemas import (
 MODULE_ROLES = {"accountant", "school_admin"}
 REVIEW_ROLES = {"accountant", "school_admin"}
 
+_VOUCHER_TYPE_WORDS = {
+    "payment", "journal", "receipt", "contra", "expense", "draft", "new", "pv", "jv", "rv", "cv",
+}
+
+
+def _class_matches(actual: str | None, requested: str | None) -> bool:
+    target = (requested or "").strip().lower()
+    if not target:
+        return True
+    return bool(actual and actual.strip().lower() == target)
+
+
+def _parse_voucher_prompt(question: str) -> dict[str, Any]:
+    t = question.lower()
+    voucher_type = "PV"
+    if "journal voucher" in t or re.search(r"\bjv\b", t):
+        voucher_type = "JV"
+    elif "receipt voucher" in t or re.search(r"\brv\b", t):
+        voucher_type = "RV"
+    elif "contra voucher" in t or re.search(r"\bcv\b", t):
+        voucher_type = "CV"
+
+    credit_account = "Cash"
+    if "esewa" in t:
+        credit_account = "eSewa"
+    elif "khalti" in t:
+        credit_account = "Khalti"
+    elif any(w in t for w in ("bank", "nabil", "cheque", "check", "connectips")):
+        credit_account = "Bank"
+
+    # Strip ISO dates first so YYYY-MM-DD digits are never parsed as an amount.
+    no_dates = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", question)
+    amt_patterns = (
+        r"(?:rs\.?|npr|रू\.?)\s*(\d[\d,]*(?:\.\d+)?)",
+        r"\b(?:of|worth|amount(?:ing)?(?:\s+to)?)\s+(\d[\d,]*(?:\.\d+)?)\b",
+        r"(?<![A-Za-z0-9-])(\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9-])",
+    )
+    amt_match = None
+    for pat in amt_patterns:
+        amt_match = re.search(pat, no_dates, re.I)
+        if amt_match:
+            break
+
+    amount: Decimal | None = None
+    cleaned = no_dates
+    if amt_match:
+        parsed = money(Decimal(amt_match.group(1).replace(",", "")))
+        if parsed > 0:
+            amount = parsed
+        # Strip only the matched amount token (plus an immediately preceding preposition if attached).
+        s, e = amt_match.span()
+        prefix_m = re.search(r"\b(?:of|for|worth|amount(?:ing)?(?:\s+to)?)\s*$", cleaned[:s], re.I)
+        if prefix_m:
+            # Keep "for" if more purpose words follow the amount (e.g. "voucher for 4,500 for stationery" or "for Rs 4,500 stationery").
+            s = prefix_m.start() if prefix_m.group(0).strip().lower() != "for" else s
+        cleaned = cleaned[:s] + " " + cleaned[e:]
+
+    # Remove payment-method phrases to isolate the purpose/narration.
+    cleaned = re.sub(
+        r"\b(?:paid\s+)?(?:via|through|using|from|by|in)\s+"
+        r"(?:esewa|khalti|cash|connectips|nabil(?:\s+bank)?|bank(?:\s+transfer)?|cheque|check)\b",
+        " ",
+        cleaned,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\bfor\s+for\b", "for", cleaned, flags=re.I)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" \t\n\r.,;:!?-—")
+    cleaned = re.sub(r"\b(?:for|of|worth|towards|at)\s*$", "", cleaned, flags=re.I).strip(" \t.,;:!?-—")
+
+    purpose = ""
+    for_match = re.search(r"\b(?:for|towards)\s+(.+)$", cleaned, re.I)
+    if for_match:
+        candidate = for_match.group(1).strip(" \t.,;:!?-—'\"")
+        candidate = re.sub(r"^(?:a|an|the)\s+", "", candidate, flags=re.I).strip()
+        if candidate.lower() not in _VOUCHER_TYPE_WORDS and "voucher" not in candidate.lower():
+            purpose = candidate
+
+    if not purpose:
+        before_voucher = re.search(r"(.+?)\bvouchers?\b", cleaned, re.I)
+        if before_voucher:
+            candidate = before_voucher.group(1)
+            candidate = re.sub(
+                r"^(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?"
+                r"(?:prepare|draft|create|make|generate|record|write)\s+",
+                "",
+                candidate.strip(),
+                flags=re.I,
+            )
+            words = [
+                w for w in re.split(r"\s+", candidate.strip(" \t.,;:!?-—'\""))
+                if w and w.lower() not in (_VOUCHER_TYPE_WORDS | {"a", "an", "the"})
+            ]
+            purpose = " ".join(words)
+        elif "voucher" not in t:
+            candidate = re.sub(
+                r"^(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?"
+                r"(?:pay|record|prepare|draft|create|make)\s+(?:a|an|the)?\s*",
+                "",
+                cleaned,
+                flags=re.I,
+            ).strip(" \t.,;:!?-—'\"")
+            purpose = candidate
+
+    purpose = purpose.strip(" \t.,;:!?-—'\"")
+    if purpose:
+        purpose = purpose[0].upper() + purpose[1:]
+
+    p_low = purpose.lower()
+    if any(w in p_low for w in ("electricity", "water", "internet", "wifi", "phone", "telephone", "utility", "utilities")):
+        debit_account = "Utilities"
+    elif any(w in p_low for w in ("stationery", "paper", "pen", "print", "printing", "toner", "marker", "register")):
+        debit_account = "Stationery"
+    elif any(w in p_low for w in ("repair", "maintenance", "plumbing", "paint", "cleaning")):
+        debit_account = "Repairs & Maintenance"
+    elif any(w in p_low for w in ("fuel", "diesel", "petrol", "transport", "bus")):
+        debit_account = "Transport"
+    else:
+        debit_account = "Expenses"
+
+    return {
+        "voucher_type": voucher_type,
+        "amount": amount,
+        "purpose": purpose or None,
+        "debit_account": debit_account,
+        "credit_account": credit_account,
+    }
+
 
 class FinanceHrService:
     def __init__(self, repo: FinanceHrRepository, gateway: AIGateway) -> None:
@@ -136,8 +263,16 @@ class FinanceHrService:
                 or any("\u0900" <= c <= "\u097f" for c in question)
                 else "en"
             )
-            bucket = "1_to_3m"
-            created = await self.draft_fee_reminder(user, FeeReminderIn(bucket=bucket, language=lang))
+            bucket: Any = "1_to_3m"
+            if "over 3" in t or "more than 3" in t or ">3" in t:
+                bucket = "over_3m"
+            elif "under 1" in t or "less than 1" in t:
+                bucket = "under_1m"
+            cls_match = re.search(r"(grade|class)\s*(\d+)", t)
+            cls_name = f"Grade {cls_match.group(2)}" if cls_match else None
+            created = await self.draft_fee_reminder(
+                user, FeeReminderIn(bucket=bucket, language=lang, class_name=cls_name)
+            )
             return {
                 "answer": created.message,
                 "worked_out": created.worked_out,
@@ -145,15 +280,47 @@ class FinanceHrService:
                 "kind": "draft",
             }
 
-        if "voucher" in t or "electricity" in t or "esewa" in t:
-            amount = Decimal("12500")
-            m = re.search(r"rs\.?\s*([\d,]+)", question, re.I)
-            if m:
-                amount = Decimal(m.group(1).replace(",", ""))
+        fee_question = any(term in t for term in ("fee", "fees", "due", "dues", "overdue", "defaulter", "outstanding", "owe", "owed"))
+        if "voucher" in t or (("electricity" in t or "esewa" in t) and not fee_question):
+            parsed = _parse_voucher_prompt(question)
+            amount = parsed["amount"]
+            purpose = parsed["purpose"]
+            if amount is None and not purpose:
+                return {
+                    "answer": (
+                        "Please specify both the amount and purpose for the voucher "
+                        "(for example: 'Prepare a voucher of Rs 4,500 for stationery')."
+                    ),
+                    "worked_out": ["Missing: amount and purpose"],
+                    "kind": "answer",
+                }
+            if amount is None:
+                return {
+                    "answer": (
+                        f"Please specify the amount for the '{purpose}' voucher "
+                        f"(for example: 'Prepare a voucher of Rs 4,500 for {purpose.lower()}')."
+                    ),
+                    "worked_out": [f"Purpose: {purpose}", "Missing: amount"],
+                    "kind": "answer",
+                }
+            if not purpose:
+                return {
+                    "answer": (
+                        f"Please specify the purpose for the {rupee(amount)} voucher "
+                        f"(for example: 'Prepare a voucher of {rupee(amount)} for stationery')."
+                    ),
+                    "worked_out": [f"Amount: {rupee(amount)}", "Missing: purpose"],
+                    "kind": "answer",
+                }
             created = await self.draft_voucher(
                 user,
-                VoucherIn(amount=amount, debit_account="Utilities", credit_account="eSewa",
-                          narration="Electricity bill"),
+                VoucherIn(
+                    voucher_type=parsed["voucher_type"],
+                    amount=amount,
+                    debit_account=parsed["debit_account"],
+                    credit_account=parsed["credit_account"],
+                    narration=purpose,
+                ),
             )
             return {
                 "answer": created.message,
@@ -171,7 +338,6 @@ class FinanceHrService:
                 "kind": "draft",
             }
 
-        fee_question = any(term in t for term in ("fee", "fees", "due", "dues", "overdue", "defaulter", "outstanding", "owe", "owed"))
         if fee_question:
             bucket = None
             if "over 3" in t or "more than 3" in t or ">3" in t:
@@ -375,7 +541,7 @@ class FinanceHrService:
                     (student.get("full_name") or "", student.get("student_code") or "", invoice["title"])
                 ).lower():
                     continue
-            if class_name and (not class_value or class_name.lower() not in class_value.lower()):
+            if not _class_matches(class_value, class_name):
                 continue
             if title and title.lower() not in invoice["title"].lower():
                 continue
@@ -476,7 +642,7 @@ class FinanceHrService:
                 continue
             student = inv.get("students") or {}
             cls = (student.get("classes") or {}).get("name") if isinstance(student, dict) else None
-            if class_name and cls and class_name.lower() not in cls.lower():
+            if not _class_matches(cls, class_name):
                 continue
             amount = money(inv["amount"]) - money(paid.get(inv["id"], 0))
             if amount <= 0:
@@ -601,6 +767,7 @@ class FinanceHrService:
             created_by=user.id,
         )
         worked = [
+            f"Narration: {body.narration}",
             f"Debit {body.debit_account} {rupee(amount)}",
             f"Credit {body.credit_account} {rupee(amount)}",
             "Debit and credit match",
@@ -609,7 +776,7 @@ class FinanceHrService:
         return DraftCreateOut(
             draft=_draft_out(row),
             message=(
-                f"Prepared a {body.voucher_type} for {rupee(amount)}. "
+                f"Prepared a {body.voucher_type} for {rupee(amount)} ({body.narration}). "
                 "Debit equals credit. Waiting for a person. Not in the account book."
             ),
             worked_out=worked,
@@ -619,10 +786,16 @@ class FinanceHrService:
         school_id = self._require(user, MODULE_ROLES)
         bank = await self._repo.bank_transactions(school_id)
         payments = await self._repo.fee_payments(school_id)
-        used: set[str] = set()
+        used: set[str] = {
+            str(line["matched_payment_id"])
+            for line in bank
+            if line.get("match_status") == "confirmed" and line.get("matched_payment_id")
+        }
         matches = []
         missing = []
         for line in bank:
+            if line.get("match_status") == "confirmed":
+                continue
             hit = None
             for pay in payments:
                 if pay["id"] in used:
@@ -683,6 +856,13 @@ class FinanceHrService:
         school_id = self._require(user, MODULE_ROLES)
         if body.month.day != 1:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "month must be the first day of the month")
+        month_start = body.month
+        next_month = (
+            date(month_start.year + 1, 1, 1)
+            if month_start.month == 12
+            else date(month_start.year, month_start.month + 1, 1)
+        )
+        month_end = add_days(next_month, -1)
         staff = await self._repo.staff_members(school_id)
         leaves = await self._repo.staff_leaves(school_id, status="approved")
         issues = []
@@ -702,8 +882,10 @@ class FinanceHrService:
                     continue
                 start = date.fromisoformat(leave["start_date"])
                 end = date.fromisoformat(leave["end_date"])
-                if start.month == body.month.month and start.year == body.month.year:
-                    leave_days += (end - start).days + 1
+                overlap_start = max(start, month_start)
+                overlap_end = min(end, month_end)
+                if overlap_start <= overlap_end:
+                    leave_days += (overlap_end - overlap_start).days + 1
             day_rate = (sal / Decimal(30)).quantize(Decimal("0.01"))
             deduction = money(day_rate * leave_days)
             net = money(sal - deduction)

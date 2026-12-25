@@ -299,3 +299,246 @@ def test_refusals_bank_match_and_payroll_preflight():
     assert payroll["staff_count"] == 2
     assert payroll["issue_count"] == 2
     assert payroll["total"] == "33600.00"
+
+
+def test_payroll_splits_cross_month_unpaid_leave_accurately():
+    school_id = UUID("00000000-0000-0000-0000-000000000099")
+    user = SimpleNamespace(
+        id=UUID("00000000-0000-0000-0000-000000000041"), role="accountant", school_id=school_id
+    )
+
+    class CrossMonthRepo:
+        async def staff_members(self, s_id):
+            return [
+                {"id": "staff-1", "full_name": "Sunita Karki", "department": "teaching", "basic_salary": "30000"},
+            ]
+
+        async def staff_leaves(self, s_id, status=None):
+            # 29 Nov 2026 to 3 Dec 2026 -> 2 days in Nov (29, 30) and 3 days in Dec (1, 2, 3)
+            return [{
+                "id": "leave-cross",
+                "staff_id": "staff-1",
+                "leave_type": "unpaid",
+                "start_date": "2026-11-29",
+                "end_date": "2026-12-03",
+                "staff_members": {"full_name": "Sunita Karki"},
+            }]
+
+    service = FinanceHrService(CrossMonthRepo(), gateway=None)
+
+    nov = asyncio.run(service.payroll_preflight(user, PayrollPreflightIn(month=date(2026, 11, 1))))
+    assert nov["issues"] == [{"staff_id": "staff-1", "issue": "unpaid_leave", "days": 2}]
+    assert nov["total"] == "28000.00"
+
+    dec = asyncio.run(service.payroll_preflight(user, PayrollPreflightIn(month=date(2026, 12, 1))))
+    assert dec["issues"] == [{"staff_id": "staff-1", "issue": "unpaid_leave", "days": 3}]
+    assert dec["total"] == "27000.00"
+
+
+def test_assistant_voucher_parses_amount_paisa_purpose_or_asks_when_missing():
+    school_id = UUID("00000000-0000-0000-0000-000000000099")
+    user = SimpleNamespace(
+        id=UUID("00000000-0000-0000-0000-000000000041"), role="accountant", school_id=school_id
+    )
+
+    class VoucherCaptureRepo:
+        def __init__(self):
+            self.created = []
+
+        async def create_draft(self, **kwargs):
+            row = {
+                "id": f"00000000-0000-0000-0000-00000000007{len(self.created) + 1}",
+                "module": kwargs["module"],
+                "draft_type": kwargs["draft_type"],
+                "status": "draft",
+                "content": kwargs["content"],
+                "computed_totals": kwargs["computed_totals"],
+                "created_by": str(kwargs["created_by"]),
+            }
+            self.created.append(row)
+            return row
+
+    repo = VoucherCaptureRepo()
+    service = FinanceHrService(repo, gateway=None)
+
+    # 1. Exact case from review: "Prepare a voucher of 4,500 for stationery"
+    res1 = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a voucher of 4,500 for stationery", "en")
+    )
+    assert res1["kind"] == "draft"
+    assert repo.created[0]["computed_totals"] == {"debit": "4500.00", "credit": "4500.00", "balanced": True}
+    assert repo.created[0]["content"]["narration"] == "Stationery"
+
+    # 2. Preserves paisa: Rs 4500.75
+    res2 = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a voucher of Rs 4500.75 for office stationery", "en")
+    )
+    assert res2["kind"] == "draft"
+    assert repo.created[1]["computed_totals"] == {"debit": "4500.75", "credit": "4500.75", "balanced": True}
+    assert repo.created[1]["content"]["narration"] == "Office stationery"
+
+    # 2b. Purpose before trailing 'for <amount>' and purpose containing quantity digits
+    res3 = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a voucher for 3 chairs of Rs 1,250.50", "en")
+    )
+    assert res3["kind"] == "draft"
+    assert repo.created[2]["computed_totals"] == {"debit": "1250.50", "credit": "1250.50", "balanced": True}
+    assert repo.created[2]["content"]["narration"] == "3 chairs"
+
+    # 3. Missing amount or purpose asks instead of inventing defaults
+    missing_amt = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a voucher for stationery", "en")
+    )
+    assert missing_amt["kind"] == "answer"
+    assert missing_amt.get("draft_id") is None
+    assert "amount" in missing_amt["answer"].lower()
+
+    missing_purpose = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a voucher of Rs 4,500", "en")
+    )
+    assert missing_purpose["kind"] == "answer"
+    assert missing_purpose.get("draft_id") is None
+    assert "purpose" in missing_purpose["answer"].lower()
+
+    missing_both = asyncio.run(
+        service._answer_locally(user, school_id, "Prepare a payment voucher", "en")
+    )
+    assert missing_both["kind"] == "answer"
+    assert missing_both.get("draft_id") is None
+    assert len(repo.created) == 3
+
+
+def test_bank_match_skips_already_confirmed_lines():
+    school_id = UUID("00000000-0000-0000-0000-000000000099")
+    user = SimpleNamespace(
+        id=UUID("00000000-0000-0000-0000-000000000041"), role="accountant", school_id=school_id
+    )
+
+    class BankRepo:
+        def __init__(self):
+            self.suggested = []
+
+        async def bank_transactions(self, s_id):
+            return [
+                {
+                    "id": "bank-confirmed",
+                    "txn_date": "2026-12-10",
+                    "amount": "5000.00",
+                    "description": "CONFIRMED FEE",
+                    "match_status": "confirmed",
+                    "matched_payment_id": "pay-1",
+                },
+                {
+                    "id": "bank-unmatched",
+                    "txn_date": "2026-12-10",
+                    "amount": "5000.00",
+                    "description": "SECOND DEPOSIT SAME DAY",
+                    "match_status": "unmatched",
+                    "matched_payment_id": None,
+                },
+                {
+                    "id": "bank-new",
+                    "txn_date": "2026-12-12",
+                    "amount": "3000.00",
+                    "description": "NEW FEE",
+                    "match_status": "unmatched",
+                    "matched_payment_id": None,
+                },
+            ]
+
+        async def fee_payments(self, s_id):
+            return [
+                {"id": "pay-1", "paid_on": "2026-12-10", "amount": "5000.00", "method": "bank"},
+                {"id": "pay-2", "paid_on": "2026-12-12", "amount": "3000.00", "method": "bank"},
+            ]
+
+        async def suggest_bank_matches(self, s_id, matches):
+            self.suggested.extend(matches)
+
+        async def create_draft(self, **kwargs):
+            return {
+                "id": "00000000-0000-0000-0000-000000000081",
+                "module": kwargs["module"],
+                "draft_type": kwargs["draft_type"],
+                "status": "draft",
+                "content": kwargs["content"],
+                "computed_totals": kwargs["computed_totals"],
+                "created_by": str(kwargs["created_by"]),
+            }
+
+    repo = BankRepo()
+    service = FinanceHrService(repo, gateway=None)
+    out = asyncio.run(service.draft_bank_match(user, BankMatchIn()))
+
+    # bank-confirmed is untouched (not suggested again and not in missing), and pay-1 cannot be reused
+    assert [m["bank_id"] for m in repo.suggested] == ["bank-new"]
+    assert [m["bank_id"] for m in out.draft.content["matches"]] == ["bank-new"]
+    assert [m["bank_id"] for m in out.draft.content["missing"]] == ["bank-unmatched"]
+
+
+def test_fee_reminders_and_defaulters_match_exact_class_name():
+    school_id = UUID("00000000-0000-0000-0000-000000000099")
+    user = SimpleNamespace(
+        id=UUID("00000000-0000-0000-0000-000000000041"), role="accountant", school_id=school_id
+    )
+
+    class ClassRepo:
+        async def unpaid_invoices(self, s_id):
+            return [
+                {
+                    "id": "00000000-0000-0000-0000-000000000101",
+                    "student_id": "00000000-0000-0000-0000-000000000201",
+                    "title": "Monthly fee",
+                    "amount": "1000.00",
+                    "due_date": "2026-10-15",
+                    "students": {"full_name": "Grade One Kid", "student_code": "G1-1", "classes": {"name": "Grade 1"}},
+                },
+                {
+                    "id": "00000000-0000-0000-0000-000000000102",
+                    "student_id": "00000000-0000-0000-0000-000000000202",
+                    "title": "Monthly fee",
+                    "amount": "1500.00",
+                    "due_date": "2026-10-15",
+                    "students": {"full_name": "Grade Ten Kid", "student_code": "G10-1", "classes": {"name": "Grade 10"}},
+                },
+                {
+                    "id": "00000000-0000-0000-0000-000000000103",
+                    "student_id": "00000000-0000-0000-0000-000000000203",
+                    "title": "Monthly fee",
+                    "amount": "1200.00",
+                    "due_date": "2026-10-15",
+                    "students": {"full_name": "Unassigned Kid", "student_code": "U-1", "classes": None},
+                },
+            ]
+
+        async def payments_for_invoices(self, s_id, invoice_ids):
+            return {}
+
+        async def payment_history(self, s_id, invoice_ids):
+            return {}
+
+        async def create_draft(self, **kwargs):
+            return {
+                "id": "00000000-0000-0000-0000-000000000091",
+                "module": kwargs["module"],
+                "draft_type": kwargs["draft_type"],
+                "status": "draft",
+                "content": kwargs["content"],
+                "computed_totals": kwargs["computed_totals"],
+                "created_by": str(kwargs["created_by"]),
+            }
+
+    service = FinanceHrService(ClassRepo(), gateway=None)
+    today = date(2026, 12, 15)
+
+    defaulters = asyncio.run(service.list_defaulters(user, bucket="1_to_3m", class_name="Grade 1", today=today))
+    assert [r.student_name for r in defaulters.rows] == ["Grade One Kid"]
+
+    dues = asyncio.run(service.list_fee_dues(user, class_name="Grade 1", today=today))
+    assert [r.student_name for r in dues.rows] == ["Grade One Kid"]
+
+    reminder = asyncio.run(
+        service.draft_fee_reminder(user, FeeReminderIn(bucket="1_to_3m", class_name="Grade 1", language="en"))
+    )
+    assert reminder.draft.computed_totals == {"count": 1, "total_due": "1000.00"}
+    assert [r["student_name"] for r in reminder.draft.content["recipients"]] == ["Grade One Kid"]
