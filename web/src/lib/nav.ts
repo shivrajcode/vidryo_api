@@ -17,13 +17,14 @@ export const NAV: NavItem[] = [
   { id: "playground", label: "AI playground", to: "/app/playground", icon: "spark", roles: ["super_admin"] },
   { id: "cost-meter", label: "AI cost meter", to: "/app/cost-meter", icon: "gauge",
     roles: ["super_admin", "school_admin"] },
+  { id: "finance-hr", label: "Finance & HR", to: "/app/finance-hr", icon: "wallet",
+    roles: ["school_admin", "accountant"] },
 ];
 
 // Modules other interns are building; shown as "coming soon".
 export const COMING_SOON: { label: string; icon: IconName; owner: string }[] = [
   { label: "Assistant & notices", icon: "chat", owner: "Samir" },
   { label: "Operations", icon: "bus", owner: "Anuj" },
-  { label: "Finance & HR", icon: "wallet", owner: "Rojesh" },
   { label: "Monitoring", icon: "pulse", owner: "Raj Krishna" },
 ];
 
