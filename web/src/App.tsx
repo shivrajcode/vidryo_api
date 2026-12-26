@@ -5,7 +5,7 @@ import { PageLoader } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { navById } from "./lib/nav";
 import Landing from "./pages/Landing";
-import { CostMeter, Dashboard, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { CostMeter, Dashboard, FinanceHr, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
 
 const Login = lazy(() => import("./pages/Login"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -36,6 +36,7 @@ export default function App() {
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />
+              <Route path="finance-hr" element={<RequireRole roles={roles("finance-hr")}><FinanceHr /></RequireRole>} />
             </Route>
             {/* Printable sheets: no app shell around them. */}
             <Route path="app/report-cards/print" element={<RequireRole roles={roles("report-cards")}><ReportCardsPrint /></RequireRole>} />
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="pages/report-cards.html" element={<Navigate to="/app/report-cards" replace />} />
           <Route path="pages/ai-layer.html" element={<Navigate to="/app/playground" replace />} />
           <Route path="pages/cost-meter.html" element={<Navigate to="/app/cost-meter" replace />} />
+          <Route path="pages/finance-hr.html" element={<Navigate to="/app/finance-hr" replace />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
