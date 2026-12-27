@@ -10,7 +10,9 @@ def test_health():
 
 def test_config_never_exposes_secret():
     with TestClient(app) as client:
-        body = client.get("/api/config").json()
+        response = client.get("/api/config")
+        assert response.headers["cache-control"] == "no-store"
+        body = response.json()
         assert set(body) == {"supabase_url", "supabase_publishable_key"}
         assert "sb_secret" not in str(body)
 
@@ -46,7 +48,7 @@ def test_demo_accounts_only_in_local(monkeypatch):
     monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="local", demo_password="pw-123456"))
     with TestClient(app) as client:
         body = client.get("/api/config").json()
-        assert body["demo"]["password"] == "pw-123456"
+        assert set(body["demo"]) == {"accounts"}
         assert any(a["email"] == "teacher@vidyro.test" for a in body["demo"]["accounts"])
 
     monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="production", demo_password="pw-123456"))

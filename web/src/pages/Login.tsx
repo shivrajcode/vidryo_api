@@ -86,12 +86,12 @@ export default function Login() {
             <section className="demo">
               <div className="demo-head">
                 <strong>Try a demo account</strong>
-                <span className="muted small">Click a role to fill the form</span>
+                <span className="muted small">Choose a role, then enter its password</span>
               </div>
               <div className="chips">
                 {demo.accounts.map((a) => (
                   <button key={a.email} type="button" className="chip" title={a.email}
-                    onClick={() => { setEmail(a.email); setPassword(demo.password); }}>
+                    onClick={() => { setEmail(a.email); setPassword(""); setError(""); }}>
                     {a.label}
                   </button>
                 ))}

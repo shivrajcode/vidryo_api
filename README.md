@@ -10,8 +10,8 @@ Backend (FastAPI, http://localhost:8000, API docs at /docs):
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # then fill in the keys (ask the team lead)
-python -m scripts.seed_demo # demo schools, students, marks + one login per role (local only)
+[ -f .env ] || cp .env.example .env    # fill in the keys locally
+# Use an existing authorized school account on the shared project.
 fastapi dev app/main.py
 python -m pytest            # run tests (plain `pytest` cannot import `app`)
 ```
@@ -20,7 +20,7 @@ Frontend (React + Vite, http://localhost:5173), in a second terminal:
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev                 # forwards /api to the backend on :8000
 ```
 
@@ -30,7 +30,9 @@ serves `web/dist`.
 
 On the sign-in page (local only) the **Demo login** buttons fill in a demo account
 for each role: Super Admin, School Admin, Teacher, Accountant, Staff, Parent,
-Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env`.
+Student and Admin of the second school. Enter the existing Supabase Auth password for the selected email. Ask the project owner for an authorized account. The seed script uses `DEMO_PASSWORD` only when creating an account. Use the script only on a disposable database.
+
+The [family module guide](app/modules/assistant/README.md) covers the Assistant, Notices, Notifications and Gemini configuration.
 
 ## Structure
 

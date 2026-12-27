@@ -3,7 +3,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Me, PublicConfig } from "./types";
 
-const CONFIG_KEY = "vidyro.config";
 const ME_KEY = "vidyro.me";
 
 function read<T>(store: Storage, key: string): T | null {
@@ -26,7 +25,6 @@ export const saveMe = (me: Me) => write(localStorage, ME_KEY, me);
 export function clearSessionCache() {
   try {
     localStorage.removeItem(ME_KEY);
-    sessionStorage.removeItem(CONFIG_KEY);
   } catch {
     /* ignore */
   }
@@ -35,22 +33,21 @@ export function clearSessionCache() {
 let configPromise: Promise<PublicConfig> | null = null;
 export function getConfig(): Promise<PublicConfig> {
   if (!configPromise) {
-    const cached = read<PublicConfig>(sessionStorage, CONFIG_KEY);
-    configPromise = cached
-      ? Promise.resolve(cached)
-      : fetch("/api/config")
-          .then((r) => {
-            if (!r.ok) throw new Error(`Could not load settings (${r.status})`);
-            return r.json() as Promise<PublicConfig>;
-          })
-          .then((cfg) => {
-            write(sessionStorage, CONFIG_KEY, cfg);
-            return cfg;
-          })
-          .catch((err) => {
-            configPromise = null;
-            throw err;
-          });
+    // Discard configuration (including old demo credentials) persisted by earlier builds.
+    try {
+      sessionStorage.removeItem("vidyro.config");
+    } catch {
+      /* storage blocked */
+    }
+    configPromise = fetch("/api/config", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not load settings (${r.status})`);
+        return r.json() as Promise<PublicConfig>;
+      })
+      .catch((err) => {
+        configPromise = null;
+        throw err;
+      });
   }
   return configPromise;
 }
@@ -61,7 +58,10 @@ export function getSupabase(): Promise<SupabaseClient> {
   if (!sbPromise) {
     sbPromise = Promise.all([import("@supabase/supabase-js"), getConfig()]).then(([mod, cfg]) =>
       mod.createClient(cfg.supabase_url, cfg.supabase_publishable_key),
-    );
+    ).catch((err) => {
+      sbPromise = null;
+      throw err;
+    });
   }
   return sbPromise;
 }

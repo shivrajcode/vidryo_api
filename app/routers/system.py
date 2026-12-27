@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.core.auth import CurrentUser
 from app.core.config import get_settings
@@ -14,17 +14,17 @@ async def health() -> dict:
 
 
 @router.get("/config")
-async def public_config() -> dict:
+async def public_config(response: Response) -> dict:
     """Public values the frontend needs to log in. Never return the secret key here.
 
     Demo accounts (for the one-click login buttons) are included only when
-    APP_ENV=local and DEMO_PASSWORD is set, so they can never leak to production.
+    APP_ENV=local. Only account emails and labels are public.
     """
+    response.headers["Cache-Control"] = "no-store"
     s = get_settings()
     body: dict = {"supabase_url": s.supabase_url, "supabase_publishable_key": s.supabase_publishable_key}
-    if s.is_local and s.demo_password is not None:
+    if s.is_local:
         body["demo"] = {
-            "password": s.demo_password.get_secret_value(),
             "accounts": [{"email": a.email, "label": a.label} for a in DEMO_ACCOUNTS],
         }
     return body

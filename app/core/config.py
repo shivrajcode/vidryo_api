@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:8000"
     log_level: str = "INFO"
     # Password shared by the demo accounts created by scripts/seed_demo.py.
-    # The login page shows one-click demo buttons only when APP_ENV=local and this is set.
+    # Used only by the seed script.
     demo_password: SecretStr | None = None
 
     @property
@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # --- AI provider (any OpenAI-compatible endpoint; default NVIDIA NIM) ---
     ai_base_url: str = "https://integrate.api.nvidia.com/v1"
     ai_api_key: SecretStr | None = None
+
+    @field_validator("ai_api_key", mode="before")
+    @classmethod
+    def optional_provider_key(cls, value):
+        return None if value == "" else value
+
     ai_default_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     ai_timeout_seconds: float = Field(default=30.0, gt=0)
     ai_max_retries: int = Field(default=2, ge=0, le=5)

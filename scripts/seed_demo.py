@@ -71,7 +71,6 @@ async def upsert(sb: AsyncClient, table: str, rows: list[dict], on_conflict: str
 
 async def ensure_user(sb: AsyncClient, email: str, password: str, existing: dict[str, str]) -> str:
     if email in existing:
-        await sb.auth.admin.update_user_by_id(existing[email], {"password": password})
         return existing[email]
     res = await sb.auth.admin.create_user({"email": email, "password": password, "email_confirm": True})
     return res.user.id
@@ -91,7 +90,7 @@ async def main() -> None:
     settings = get_settings()
     if not settings.is_local:
         sys.exit("Refusing to seed: APP_ENV is not 'local'.")
-    if settings.demo_password is None:
+    if settings.demo_password is None or settings.demo_password.get_secret_value() in ("", "change-me-demo-password"):
         sys.exit("Set DEMO_PASSWORD in .env first.")
     password = settings.demo_password.get_secret_value()
     sb = await init_supabase()

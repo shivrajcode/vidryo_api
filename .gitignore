@@ -11,8 +11,33 @@ venv/
 
 # OS / editor
 .DS_Store
-.vscode/
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
 
 # Supabase local
 supabase/.temp/
 supabase/.branches/
+
+.pytest_cache/
+venv_backup_*/
+*.dump
+*.backup
+private_datasets/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+node_modules/
+/web/dist/
+*.log
+*.sqlite
+*.sqlite3
+*.sql.gz
+*.pgdump
+*.tmp
+*.bak
+*.pem
+*.p12
+credentials.json
+service-account*.json
