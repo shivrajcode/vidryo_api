@@ -133,7 +133,8 @@ class UnconfiguredLLMClient:
 
 
 def build_llm_client(settings: Settings) -> LLMClient:
-    if settings.ai_api_key is None:
+    key = settings.ai_api_key.get_secret_value().strip() if settings.ai_api_key else ""
+    if not key:
         logger.warning("AI_API_KEY not set: AI route disabled, rule/no-AI routes still work")
         return UnconfiguredLLMClient()
     return OpenAICompatibleClient(settings)

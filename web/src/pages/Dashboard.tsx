@@ -25,7 +25,7 @@ const MODULES: { title: string; desc: string; to?: string; page?: string; icon: 
   { title: "Transport, reception, library, canteen", desc: "Bus alerts, pickups, book search, allergens.",
     icon: "bus", owner: "Anuj", roles: ["parent", "student", "staff", "school_admin", "teacher"] },
   { title: "Finance & HR drafts", desc: "Fee reminders, vouchers, payroll checks, leave cover.",
-    icon: "wallet", owner: "Rojesh", roles: ["accountant", "school_admin"] },
+    to: "/app/finance-hr", page: "finance-hr", icon: "wallet", roles: ["accountant", "school_admin"] },
   { title: "Monitoring & test runner", desc: "AI response times and shared test results.",
     icon: "pulse", owner: "Raj Krishna", roles: ["super_admin"] },
 ];
@@ -231,6 +231,8 @@ export default function Dashboard() {
   const actions: [string, string, IconName, string][] = [];
   if (["teacher", "school_admin", "super_admin"].includes(me.role))
     actions.push(["/app/report-cards", "Write report-card comments", "doc", "report-cards"]);
+  if (["accountant", "school_admin"].includes(me.role))
+    actions.push(["/app/finance-hr", "Open Finance & HR", "wallet", "finance-hr"]);
   if (ADMIN.includes(me.role)) actions.push(["/app/cost-meter", "Check AI usage", "gauge", "cost-meter"]);
   if (me.role === "super_admin") actions.push(["/app/playground", "Try the AI gateway", "spark", "playground"]);
 

@@ -54,6 +54,8 @@ Set `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `AI_
 
 ## Verification and limitations
 
+On 2026-12-27 the integrated branch passed all 99 backend tests, TypeScript checking and the Vite production build. All 30 synthetic questions matched their expected topic sets and language labels. The in-memory PostgreSQL check passed the migration, publication, alert targeting and retry deduplication checks. These runs used isolated fixtures.
+
 The isolated suite covers family access, record calculations, notice publication and inbox visibility. The PGlite smoke test exercises the migration and repeated notification generation. The synthetic evaluation covers 30 authored questions in English, Nepali and Roman Nepali. Original school records retain their source language.
 
 Shared Student and Parent password sign-in remains unresolved. Earlier read-only checks confirmed both accounts and the configured Supabase project. They did not establish why the password was rejected. The role selector fills only the email. Use an authorized account. Run the seed script only against a disposable project.

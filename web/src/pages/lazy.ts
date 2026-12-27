@@ -8,6 +8,7 @@ const loaders = {
   "report-cards": () => import("./ReportCards"),
   playground: () => import("./Playground"),
   "cost-meter": () => import("./CostMeter"),
+  "finance-hr": () => import("./FinanceHr"),
   print: () => import("./ReportCardsPrint"),
 } as const;
 
@@ -22,4 +23,5 @@ export const Notifications = lazy(loaders.notifications);
 export const ReportCards = lazy(loaders["report-cards"]);
 export const Playground = lazy(loaders.playground);
 export const CostMeter = lazy(loaders["cost-meter"]);
+export const FinanceHr = lazy(loaders["finance-hr"]);
 export const ReportCardsPrint = lazy(loaders.print);
