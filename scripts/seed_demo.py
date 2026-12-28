@@ -3,7 +3,8 @@
     python -m scripts.seed_demo
 
 Safe to run many times: every row has a fixed id derived from its natural
-key, so re-running updates instead of duplicating. Needs SUPABASE_SECRET_KEY
+key, so re-running updates instead of duplicating. Passwords of existing logins
+are never changed; DEMO_PASSWORD is used only to create missing ones. Needs SUPABASE_SECRET_KEY
 and DEMO_PASSWORD in .env. Refuses to run unless APP_ENV=local.
 
 Creates two schools:
@@ -70,8 +71,9 @@ async def upsert(sb: AsyncClient, table: str, rows: list[dict], on_conflict: str
 
 
 async def ensure_user(sb: AsyncClient, email: str, password: str, existing: dict[str, str]) -> str:
+    # The Supabase project is shared: never change the password of an existing
+    # account, or everyone else on the team is locked out.
     if email in existing:
-        await sb.auth.admin.update_user_by_id(existing[email], {"password": password})
         return existing[email]
     res = await sb.auth.admin.create_user({"email": email, "password": password, "email_confirm": True})
     return res.user.id
@@ -268,7 +270,7 @@ async def main() -> None:
 
     print(f"Seeded: 2 schools, {len(student_rows)} students, {len(results)} marks, "
           f"{len(attendance)} attendance rows, {len(submissions)} homework submissions.")
-    print("Demo logins (password = DEMO_PASSWORD in .env):")
+    print("Demo logins (existing accounts keep their password; new ones use DEMO_PASSWORD):")
     for acc in DEMO_ACCOUNTS:
         print(f"  {acc.label:<18} {acc.email}")
 
