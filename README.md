@@ -11,7 +11,6 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then fill in the keys (ask the team lead)
-python -m scripts.seed_demo # demo schools, students, marks + one login per role (local only)
 fastapi dev app/main.py
 python -m pytest            # run tests (plain `pytest` cannot import `app`)
 ```
@@ -30,7 +29,12 @@ serves `web/dist`.
 
 On the sign-in page (local only) the **Demo login** buttons fill in a demo account
 for each role: Super Admin, School Admin, Teacher, Accountant, Staff, Parent,
-Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env`.
+Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env`:
+everyone must use the same value, so ask the team lead for it.
+
+The demo data and logins already exist in the shared Supabase project, so you do not
+need to seed. `python -m scripts.seed_demo` is only for setting up a new, empty project
+or refreshing the demo data; it never changes the password of an existing login.
 
 ## Structure
 
