@@ -13,6 +13,20 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", to: "/app", icon: "home", roles: "*" },
   {
+  id: "operations",
+  label: "Operations",
+  to: "/app/operations",
+  icon: "bus",
+  roles: [
+    "super_admin",
+    "school_admin",
+    "teacher",
+    "staff",
+    "parent",
+    "student",
+  ],
+},
+  {
     id: "report-cards",
     label: "Report cards",
     to: "/app/report-cards",
@@ -33,26 +47,11 @@ export const NAV: NavItem[] = [
     icon: "gauge",
     roles: ["super_admin", "school_admin"],
   },
-  {
-    id: "library",
-    label: "Library Assistant",
-    to: "/app/library",
-    icon: "doc",
-    roles: [
-      "super_admin",
-      "school_admin",
-      "teacher",
-      "parent",
-      "student",
-      "staff",
-    ],
-  },
 ];
 
 // Modules other interns are building; shown as "coming soon".
 export const COMING_SOON: { label: string; icon: IconName; owner: string }[] = [
   { label: "Assistant & notices", icon: "chat", owner: "Samir" },
-  { label: "Operations", icon: "bus", owner: "Anuj" },
   { label: "Finance & HR", icon: "wallet", owner: "Rojesh" },
   { label: "Monitoring", icon: "pulse", owner: "Raj Krishna" },
 ];

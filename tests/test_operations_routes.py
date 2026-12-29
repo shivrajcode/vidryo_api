@@ -1,4 +1,6 @@
+import hashlib
 from types import SimpleNamespace
+from urllib import response
 from uuid import uuid4
 
 import pytest
@@ -121,5 +123,861 @@ def test_student_cannot_access_reception():
             response = client.get("/api/operations/reception")
 
         assert response.status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+class MockGPSDeviceQuery:
+    def __init__(self):
+        self.inserted_data = None
+
+    def insert(self, data):
+        self.inserted_data = data
+        return self
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def single(self):
+        return self
+
+    async def execute(self):
+        device = {
+            "id": str(uuid4()),
+            **{
+                key: value
+                for key, value in self.inserted_data.items()
+                if key != "token_hash"
+            },
+            "is_active": True,
+            "created_at": "2026-12-24T00:00:00+00:00",
+        }
+        return SimpleNamespace(data=device)
+
+class MockGPSDeviceSupabase:
+    def __init__(self):
+        self.query = MockGPSDeviceQuery()
+        self.staff_records = []
+        self.school_records = []
+
+    def table(self, name):
+        if name == "bus_tracking_devices":
+            return self.query
+
+        if name == "staff_members":
+            return MockStaffMemberQuery(self.staff_records)
+
+        if name == "schools":
+            return MockSchoolQuery(self.school_records)
+
+        raise AssertionError(f"Unexpected table: {name}")
+
+class MockSchoolQuery:
+    def __init__(self, records):
+        self.records = records
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def eq(self, *args, **kwargs):
+        return self
+
+    def maybe_single(self):
+        return self
+
+    async def execute(self):
+        school = self.records[0] if self.records else None
+        return SimpleNamespace(data=school)
+
+class MockStaffMemberQuery:
+    def __init__(self, records):
+        self.records = records
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def eq(self, *args, **kwargs):
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    async def execute(self):
+        return SimpleNamespace(data=self.records)
+
+def test_school_admin_can_register_gps_device(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    route_id = uuid4()
+    user = make_user("school_admin", school_id)
+    mock_supabase = MockGPSDeviceSupabase()
+
+    mock_supabase.school_records = [
+    {
+        "id": str(school_id),
+        "is_active": True,
+    }
+]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "gps_tracker",
+                    "device_name": "Bus GPS Test",
+                    "route_id": str(route_id),
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 201
+
+        body = response.json()
+        assert body["device"]["device_name"] == "Bus GPS Test"
+        assert body["device"]["school_id"] == str(school_id)
+        assert body["device"]["route_id"] == str(route_id)
+
+        # Token must be returned once.
+        token = body["device_token"]
+        assert isinstance(token, str)
+        assert len(token) > 30
+
+        # Only the SHA-256 hash may be stored.
+        stored_hash = mock_supabase.query.inserted_data["token_hash"]
+        assert stored_hash == hashlib.sha256(
+            token.encode("utf-8")
+        ).hexdigest()
+
+        # The database hash must not be returned.
+        assert "token_hash" not in body["device"]
+
+        # Secret-bearing responses must not be cached.
+        assert response.headers["cache-control"] == "no-store"
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_transport_staff_can_register_own_driver_phone(monkeypatch):
+    import app.modules.operations.router as operations_router
+    import app.modules.operations.permissions as operations_permissions
+
+    school_id = uuid4()
+    staff_member_id = uuid4()
+    user = make_user("staff", school_id)
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(staff_member_id),
+            "department": " Transport ",
+            "is_active": True,
+        }
+    ]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    monkeypatch.setattr(
+        operations_permissions,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Android Test Phone",
+                    "route_id": None,
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 201
+
+        body = response.json()
+
+        assert body["device"]["device_type"] == "driver_phone"
+        assert body["device"]["device_name"] == "Android Test Phone"
+        assert body["device"]["staff_member_id"] == str(staff_member_id)
+        assert body["device"]["school_id"] == str(school_id)
+
+        assert isinstance(body["device_token"], str)
+        assert len(body["device_token"]) > 30
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_staff_cannot_register_driver_phone(monkeypatch):
+    import app.modules.operations.router as operations_router
+    import app.modules.operations.permissions as operations_permissions
+
+    school_id = uuid4()
+    user = make_user("staff", school_id)
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(uuid4()),
+            "department": "reception",
+            "is_active": True,
+        }
+    ]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    monkeypatch.setattr(
+        operations_permissions,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Unauthorized Reception Phone",
+                    "route_id": None,
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 403
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_transport_staff_without_staff_record_cannot_register_driver_phone(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+    import app.modules.operations.permissions as operations_permissions
+
+    school_id = uuid4()
+    user = make_user("staff", school_id)
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = []
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    monkeypatch.setattr(
+        operations_permissions,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Unassigned Android Phone",
+                    "route_id": None,
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 403
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_transport_staff_with_duplicate_records_cannot_register_driver_phone(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+    import app.modules.operations.permissions as operations_permissions
+
+    school_id = uuid4()
+    user = make_user("staff", school_id)
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(uuid4()),
+            "department": "transport",
+            "is_active": True,
+        },
+        {
+            "id": str(uuid4()),
+            "department": "transport",
+            "is_active": True,
+        },
+    ]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    monkeypatch.setattr(
+        operations_permissions,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Duplicate Staff Test Phone",
+                    "route_id": None,
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 403
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_school_admin_cannot_register_driver_phone_without_staff_member(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockGPSDeviceSupabase()
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Admin Test Phone",
+                    "route_id": None,
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 400
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_school_admin_can_register_driver_phone_for_transport_staff(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    user = make_user("school_admin", school_id)
+    staff_member_id = uuid4()
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(staff_member_id),
+            "department": "Transport",
+            "is_active": True,
+        }
+    ]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Admin Driver Phone",
+                    "route_id": None,
+                    "staff_member_id": str(staff_member_id),
+                },
+            )
+
+        assert response.status_code == 201
+        assert response.json()["device"]["staff_member_id"] == str(
+            staff_member_id
+        )
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_school_admin_cannot_register_driver_phone_for_reception_staff(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    user = make_user("school_admin", school_id)
+    staff_member_id = uuid4()
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(staff_member_id),
+            "department": "Reception",
+            "is_active": True,
+        }
+    ]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Reception Phone",
+                    "route_id": None,
+                    "staff_member_id": str(staff_member_id),
+                },
+            )
+
+        assert response.status_code == 400
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_super_admin_can_register_driver_phone_for_transport_staff(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+    import app.modules.operations.school_context as school_context
+
+    school_id = uuid4()
+    user = make_user("super_admin", None)
+    staff_member_id = uuid4()
+
+    mock_supabase = MockGPSDeviceSupabase()
+    mock_supabase.staff_records = [
+        {
+            "id": str(staff_member_id),
+            "department": "Transport",
+            "is_active": True,
+        }
+    ]
+    mock_supabase.school_records = [
+    {
+        "id": str(school_id),
+        "is_active": True,
+    }
+]
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+    monkeypatch.setattr(
+        school_context,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                headers={"X-School-ID": str(school_id)},
+                json={
+                    "device_type": "driver_phone",
+                    "device_name": "Super Admin Driver Phone",
+                    "route_id": None,
+                    "staff_member_id": str(staff_member_id),
+                },
+            )
+
+        assert response.status_code == 201, response.text
+        assert response.json()["device"]["staff_member_id"] == str(
+            staff_member_id
+        )
+        assert response.json()["device"]["school_id"] == str(school_id)
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_student_cannot_register_gps_device():
+    user = make_user("student", uuid4())
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/devices",
+                json={
+                    "device_type": "gps_tracker",
+                    "device_name": "Unauthorized GPS",
+                    "route_id": str(uuid4()),
+                    "staff_member_id": None,
+                },
+            )
+
+        assert response.status_code == 403
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_gps_location_rejects_missing_device_token():
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/operations/transport/gps/locations",
+            json={
+                "route_id": str(uuid4()),
+                "lat": 27.7172,
+                "lng": 85.3240,
+                "speed_kmh": 20,
+            },
+        )
+
+    assert response.status_code == 401
+
+def test_gps_location_rejects_invalid_device_token(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    class InvalidTokenQuery:
+        def select(self, *args, **kwargs):
+            return self
+
+        def eq(self, *args, **kwargs):
+            return self
+
+        def limit(self, *args, **kwargs):
+            return self
+
+        async def execute(self):
+            return SimpleNamespace(data=[])
+
+    class InvalidTokenSupabase:
+        def table(self, name):
+            assert name == "bus_tracking_devices"
+            return InvalidTokenQuery()
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: InvalidTokenSupabase(),
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/operations/transport/gps/locations",
+            headers={"Authorization": "Bearer invalid-test-token"},
+            json={
+                "route_id": str(uuid4()),
+                "lat": 27.7172,
+                "lng": 85.3240,
+                "speed_kmh": 20,
+            },
+        )
+
+    assert response.status_code == 401
+
+def test_authenticated_gps_device_can_submit_location(monkeypatch):
+    import hashlib
+    import app.modules.operations.router as operations_router
+
+    device_token = "valid-test-gps-device-token"
+    school_id = str(uuid4())
+    device_id = str(uuid4())
+    route_id = str(uuid4())
+
+    token_hash = hashlib.sha256(
+        device_token.encode("utf-8")
+    ).hexdigest()
+
+    class MockGPSQuery:
+        def __init__(self, table):
+            self.table_name = table
+            self.inserted_data = None
+
+        def select(self, *args, **kwargs):
+            return self
+
+        def eq(self, *args, **kwargs):
+            return self
+
+        def limit(self, *args, **kwargs):
+            return self
+
+        def insert(self, data):
+            self.inserted_data = data
+            return self
+
+        def single(self):
+            return self
+
+        async def execute(self):
+            if self.table_name == "bus_tracking_devices":
+                return SimpleNamespace(
+                    data=[{
+                        "id": device_id,
+                        "school_id": school_id,
+                        "device_type": "gps_tracker",
+                        "route_id": route_id,
+                        "staff_member_id": None,
+                        "is_active": True,
+                    }]
+                )
+
+            return SimpleNamespace(
+                data={
+                    "id": 1,
+                    **self.inserted_data,
+                    "recorded_at": "2026-12-24T00:00:00+00:00",
+                }
+            )
+
+    class MockGPSSupabase:
+        def __init__(self):
+            self.queries = {}
+
+        def table(self, name):
+            assert name in {
+                "bus_tracking_devices",
+                "bus_locations",
+            }
+            self.queries.setdefault(name, MockGPSQuery(name))
+            return self.queries[name]
+
+    mock_supabase = MockGPSSupabase()
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/operations/transport/gps/locations",
+            headers={
+                "Authorization": f"Bearer {device_token}",
+            },
+            json={
+                "route_id": route_id,
+                "lat": 27.7172,
+                "lng": 85.3240,
+                "speed_kmh": 20,
+            },
+        )
+
+    assert response.status_code == 201
+
+    body = response.json()
+    assert body["location"]["school_id"] == school_id
+    assert body["location"]["device_id"] == device_id
+    assert body["location"]["route_id"] == route_id
+
+    inserted = mock_supabase.queries["bus_locations"].inserted_data
+
+    assert inserted["school_id"] == school_id
+    assert inserted["device_id"] == device_id
+    assert inserted["route_id"] == route_id
+    assert inserted["lat"] == 27.7172
+    assert inserted["lng"] == 85.3240
+    assert inserted["speed_kmh"] == 20
+    assert "token_hash" not in inserted
+
+
+class MockDriverAssignmentQuery:
+    def __init__(self):
+        self.inserted_data = None
+        self.updated_data = None
+        self.filters = {}
+        self.operation = None
+
+    def insert(self, data):
+        self.operation = "insert"
+        self.inserted_data = data
+        return self
+
+    def update(self, data):
+        self.operation = "update"
+        self.updated_data = data
+        return self
+
+    def eq(self, key, value):
+        self.filters[key] = value
+        return self
+
+    def is_(self, key, value):
+        self.filters[key] = value
+        return self
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def single(self):
+        return self
+
+    async def execute(self):
+        data = self.inserted_data or self.updated_data or {}
+
+        assignment = {
+            "id": str(uuid4()),
+            **data,
+            "ends_at": data.get("ends_at"),
+            "created_at": "2026-12-28T00:00:00+05:45",
+        }
+
+        if self.operation == "insert":
+            return SimpleNamespace(data=assignment)
+
+        return SimpleNamespace(data=[assignment])
+
+
+class MockDriverAssignmentSupabase:
+    def __init__(self):
+        self.query = MockDriverAssignmentQuery()
+
+    def table(self, name):
+        assert name == "bus_driver_assignments"
+        return self.query
+
+
+def test_school_admin_can_create_driver_assignment(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    route_id = uuid4()
+    staff_member_id = uuid4()
+    device_id = uuid4()
+
+    user = make_user("school_admin", school_id)
+    mock_supabase = MockDriverAssignmentSupabase()
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/transport/gps/assignments",
+                json={
+                    "route_id": str(route_id),
+                    "staff_member_id": str(staff_member_id),
+                    "device_id": str(device_id),
+                    "starts_at": "2026-12-28T08:00:00+05:45",
+                },
+            )
+
+        assert response.status_code == 201
+
+        body = response.json()
+        assignment = body["assignment"]
+
+        assert assignment["school_id"] == str(school_id)
+        assert assignment["route_id"] == str(route_id)
+        assert assignment["staff_member_id"] == str(staff_member_id)
+        assert assignment["device_id"] == str(device_id)
+        assert assignment["created_by"] == str(user.id)
+
+        inserted = mock_supabase.query.inserted_data
+        assert inserted["created_by"] == str(user.id)
+        assert inserted["school_id"] == str(school_id)
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_school_admin_can_close_driver_assignment(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    assignment_id = uuid4()
+    user = make_user("school_admin", school_id)
+    mock_supabase = MockDriverAssignmentSupabase()
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.patch(
+                f"/api/operations/transport/gps/assignments/{assignment_id}/close",
+                json={
+                    "ends_at": "2026-12-28T16:00:00+05:45",
+                },
+            )
+
+        assert response.status_code == 200
+
+        assignment = response.json()["assignment"]
+
+        assert assignment["ended_by"] == str(user.id)
+        assert assignment["ends_at"] == "2026-12-28T16:00:00+05:45"
+
+        query = mock_supabase.query
+        assert query.updated_data["ended_by"] == str(user.id)
+        assert query.filters["id"] == str(assignment_id)
+        assert query.filters["school_id"] == str(school_id)
+        assert query.filters["ends_at"] == "null"
+
     finally:
         app.dependency_overrides.pop(get_current_user, None)

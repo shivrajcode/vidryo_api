@@ -5,7 +5,7 @@ import { PageLoader } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { navById } from "./lib/nav";
 import Landing from "./pages/Landing";
-import { CostMeter, Dashboard, Library, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { CostMeter, Dashboard, Library, Operations, Playground, ReportCards, ReportCardsPrint, Transport } from "./pages/lazy";
 import { SchoolContextProvider } from "./lib/schoolContext";
 
 const Login = lazy(() => import("./pages/Login"));
@@ -36,6 +36,15 @@ export default function App() {
             <Route path="login" element={<Login />} />
             <Route path="app" element={<AppShell />}>
               <Route index element={<Dashboard />} />
+              <Route path="operations" element={<Operations />} />
+              <Route
+                path="operations/library"
+                element={<Library />}
+              />
+              <Route
+                path="operations/transport"
+                element={<Transport />}
+              />
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />

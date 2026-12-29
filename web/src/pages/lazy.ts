@@ -7,10 +7,14 @@ const loaders = {
   playground: () => import("./Playground"),
   "cost-meter": () => import("./CostMeter"),
   library: () => import("./Library"),
+  operations: () => import("./Operations"),
+  transport: () => import("./Transport"),
   print: () => import("./ReportCardsPrint"),
 } as const;
 
 export const Library = lazy(loaders.library);
+export const Operations = lazy(loaders.operations);
+export const Transport = lazy(loaders.transport);
 export const preloadPage = (id: string) => {
   const load = loaders[id as keyof typeof loaders];
   if (load) void load();

@@ -2,6 +2,11 @@
 Read-only, limited by role and staff department.
 Owner: Anuj
 """
+from fastapi import Response
+import secrets
+import hashlib
+
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from datetime import timedelta
@@ -20,18 +25,72 @@ from fastapi import HTTPException, status
 
 from app.core.supabase import get_supabase
 from app.core.auth import CurrentUser, User
-from app.modules.operations.permissions import require_assistant_access
+from app.modules.operations.permissions import (
+    require_assistant_access,
+    require_transport_management_access,
+)
 from app.modules.operations.library import (
     search_books,
     get_library_loans,
     create_library_borrow_request,
     get_pending_library_borrow_requests,
 )
-from app.modules.operations.schemas import LibraryBorrowRequestCreate
-
+from app.modules.operations.schemas import (
+    LibraryBorrowRequestCreate,
+    TransportGPSDeviceCreate,
+    TransportGPSLocationCreate,
+    TransportDriverAssignmentCreate,
+    TransportDriverAssignmentClose,
+)
 
 router = APIRouter()
 
+gps_device_bearer = HTTPBearer(auto_error=False)
+
+async def get_authenticated_gps_device(
+    credentials: HTTPAuthorizationCredentials | None = Depends(gps_device_bearer),
+) -> dict:
+    """Authenticate a registered GPS device using its bearer token."""
+
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing GPS device bearer token",
+        )
+
+    token_hash = hashlib.sha256(
+        credentials.credentials.encode("utf-8")
+    ).hexdigest()
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_tracking_devices")
+            .select(
+                "id, school_id, device_type, route_id, "
+                "staff_member_id, is_active"
+            )
+            .eq("token_hash", token_hash)
+            .eq("is_active", True)
+            .limit(2)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to verify GPS device",
+        )
+
+    devices = result.data or []
+
+    if len(devices) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or inactive GPS device token",
+        )
+
+    return devices[0]
 
 def check_assistant_access(assistant: str):
     """Create an asynchronous permission dependency."""
@@ -59,16 +118,32 @@ async def module_info(user: CurrentUser) -> dict:
     }
 
 
-# @router.get("/transport")
-# async def transport_access(
-#     user: User = Depends(check_assistant_access("transport")),
-# ) -> dict:
-#     return {
-#         "assistant": "transport",
-#         "access": "granted",
-#         "role": user.role,
-#         "read_only": True,
-#     }
+@router.get("/available-assistants")
+async def get_available_assistants(user: CurrentUser) -> dict:
+    """Return only Operations Assistants accessible to the current user."""
+
+    assistant_ids = (
+        "transport",
+        "reception",
+        "library",
+        "canteen",
+    )
+
+    available = []
+
+    for assistant in assistant_ids:
+        try:
+            await require_assistant_access(user, assistant)
+            available.append(assistant)
+
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_403_FORBIDDEN:
+                continue
+
+            raise
+
+    return {"assistants": available}
+
 
 @router.get("/transport")
 async def transport_access(
@@ -254,6 +329,178 @@ async def list_transport_routes(
     return result.data or []
 
 
+@router.get("/transport/routes/{route_id}/latest-location")
+async def get_latest_transport_gps_location(
+    route_id: UUID,
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """Return the latest GPS location for a route in the selected school."""
+
+    if user.role not in {"super_admin", "school_admin", "staff"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot view live transport locations",
+        )
+
+    sb = get_supabase()
+
+    # First verify that the route belongs to the selected school.
+    try:
+        route_result = await (
+            sb.table("transport_routes")
+            .select("id")
+            .eq("id", str(route_id))
+            .eq("school_id", str(school_id))
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to verify transport route",
+        )
+
+    if not route_result.data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Transport route not found",
+        )
+
+    # Retrieve only the newest GPS location for this school and route.
+    try:
+        location_result = await (
+            sb.table("bus_locations")
+            .select(
+                "id, school_id, device_id, route_id, "
+                "lat, lng, speed_kmh, recorded_at"
+            )
+            .eq("school_id", str(school_id))
+            .eq("route_id", str(route_id))
+            .order("recorded_at", desc=True)
+            .order("id", desc=True)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve latest GPS location",
+        )
+
+    locations = location_result.data or []
+
+    return {
+        "location": locations[0] if locations else None
+    }
+
+@router.get("/transport/routes/{route_id}/devices")
+async def list_transport_gps_devices(
+    route_id: UUID,
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """List registered GPS devices for a route in the selected school."""
+
+    if user.role not in {"super_admin", "school_admin", "staff"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot view transport GPS devices",
+        )
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_tracking_devices")
+            .select(
+                "id, device_type, device_name, route_id, "
+                "staff_member_id, is_active, last_seen_at, created_at"
+            )
+            .eq("school_id", str(school_id))
+            .eq("route_id", str(route_id))
+            .eq("device_type", "gps_tracker")
+            .eq("is_active", True)
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve GPS devices",
+        )
+
+    return {"devices": result.data or []}
+
+@router.get("/transport/gps/driver-phones")
+async def list_transport_driver_phones(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """List active registered driver phones in the selected school."""
+
+    await require_transport_management_access(user, school_id)
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_tracking_devices")
+            .select(
+                "id, school_id, device_type, device_name, "
+                "route_id, staff_member_id, is_active, "
+                "last_seen_at, created_at"
+            )
+            .eq("school_id", str(school_id))
+            .eq("device_type", "driver_phone")
+            .eq("is_active", True)
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve registered driver phones",
+        )
+
+    return {"devices": result.data or []}
+
+@router.get("/transport/staff")
+async def list_transport_staff(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """List active Transport staff in the selected school."""
+
+    await require_transport_management_access(user, school_id)
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("staff_members")
+            .select("id, full_name, designation, department")
+            .eq("school_id", str(school_id))
+            .eq("is_active", True)
+            .order("full_name")
+            .execute()
+        )
+
+        transport_staff = [
+            staff
+            for staff in (result.data or [])
+            if (staff.get("department") or "").strip().casefold()
+            == "transport"
+        ]
+
+        return {"staff": transport_staff}
+
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve Transport staff",
+        )
 
 @router.get("/transport/routes/{route_id}/stops")
 async def list_route_stops(
@@ -365,9 +612,6 @@ async def list_route_students(
         )
 
     return assignment_result.data or []
-
-
-
 
 
 
@@ -1621,3 +1865,351 @@ async def create_reception_pickup_release(
             status_code=503,
             detail="Unable to record student release",
         )
+
+@router.post(
+    "/transport/gps/devices",
+    status_code=status.HTTP_201_CREATED,
+)
+async def register_transport_gps_device(
+    payload: TransportGPSDeviceCreate,
+    school_id: SchoolContext,
+    response: Response,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """Register a GPS device and return its secret token once."""
+
+    await require_transport_management_access(user, school_id)
+
+    staff_member_id = payload.staff_member_id
+
+    if payload.device_type == "driver_phone":
+        if user.role == "staff":
+            sb = get_supabase()
+
+            try:
+                staff_result = await (
+                    sb.table("staff_members")
+                    .select("id, department, is_active")
+                    .eq("profile_id", str(user.id))
+                    .eq("school_id", str(school_id))
+                    .eq("is_active", True)
+                    .limit(2)
+                    .execute()
+                )
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Unable to identify your Transport staff record",
+                )
+
+            staff_records = staff_result.data or []
+
+            if len(staff_records) != 1:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Your active Transport staff record is missing or ambiguous",
+                )
+
+            staff_record = staff_records[0]
+            department = (
+                staff_record.get("department") or ""
+            ).strip().casefold()
+
+            if (
+                staff_record.get("is_active") is not True
+                or department != "transport"
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only active Transport staff can register a driver phone",
+                )
+
+            staff_member_id = UUID(str(staff_record["id"]))
+
+        else:
+            if staff_member_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="School Admin or Super Admin must select a Transport staff member",
+                )
+
+            sb = get_supabase()
+
+            try:
+                selected_staff_result = await (
+                    sb.table("staff_members")
+                    .select("id, department, is_active")
+                    .eq("id", str(staff_member_id))
+                    .eq("school_id", str(school_id))
+                    .eq("is_active", True)
+                    .limit(2)
+                    .execute()
+                )
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Unable to verify the selected Transport staff member",
+                )
+
+            selected_staff_records = selected_staff_result.data or []
+
+            if len(selected_staff_records) != 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Selected staff member is missing, inactive, or belongs to another school",
+                )
+
+            selected_department = (
+                selected_staff_records[0].get("department") or ""
+            ).strip().casefold()
+
+            if (
+                selected_staff_records[0].get("is_active") is not True
+                or selected_department != "transport"
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Selected staff member must belong to the active Transport department",
+                )
+    # Generate a strong device credential.
+    device_token = secrets.token_urlsafe(32)
+
+    # Store only its SHA-256 hash.
+    token_hash = hashlib.sha256(
+        device_token.encode("utf-8")
+    ).hexdigest()
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_tracking_devices")
+            .insert({
+                "school_id": str(school_id),
+                "device_type": payload.device_type,
+                "device_name": payload.device_name,
+                "route_id": str(payload.route_id) if payload.route_id else None,
+            "staff_member_id": (
+                str(staff_member_id)
+                if staff_member_id else None
+            ),
+                "token_hash": token_hash,
+            })
+            .select(
+                "id, school_id, device_type, device_name, "
+                "route_id, staff_member_id, is_active, created_at"
+            )
+            .single()
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to register GPS device. Verify the route or staff assignment.",
+        )
+
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GPS device registration could not be confirmed",
+        )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return {
+        "device": result.data,
+        "device_token": device_token,
+        "token_warning": (
+            "Copy this token now. It will not be shown again."
+        ),
+    }
+
+@router.post(
+    "/transport/gps/locations",
+    status_code=status.HTTP_201_CREATED,
+)
+async def receive_transport_gps_location(
+    payload: TransportGPSLocationCreate,
+    device: dict = Depends(get_authenticated_gps_device),
+) -> dict:
+    """Receive a GPS location from an authenticated tracking device."""
+
+    # The authenticated device determines school and device identity.
+    # Never trust these values from the request body.
+    location_data = {
+        "school_id": device["school_id"],
+        "device_id": device["id"],
+        "route_id": str(payload.route_id),
+        "lat": payload.lat,
+        "lng": payload.lng,
+        "speed_kmh": payload.speed_kmh,
+    }
+
+    # Let PostgreSQL apply its timestamp default when none is supplied.
+    if payload.recorded_at is not None:
+        location_data["recorded_at"] = payload.recorded_at.isoformat()
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_locations")
+            .insert(location_data)
+            .select(
+                "id, school_id, device_id, route_id, "
+                "lat, lng, speed_kmh, recorded_at"
+            )
+            .single()
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "GPS location rejected. Verify the device, route, "
+                "and active driver assignment."
+            ),
+        )
+
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GPS location could not be confirmed",
+        )
+
+    return {"location": result.data}
+
+
+@router.post(
+    "/transport/gps/assignments",
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_transport_driver_assignment(
+    payload: TransportDriverAssignmentCreate,
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """Assign a registered driver phone to an active bus route."""
+
+    await require_transport_management_access(user, school_id)
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_driver_assignments")
+            .insert({
+                "school_id": str(school_id),
+                "route_id": str(payload.route_id),
+                "staff_member_id": str(payload.staff_member_id),
+                "device_id": str(payload.device_id),
+                "starts_at": payload.starts_at.isoformat(),
+                "created_by": str(user.id),
+            })
+            .select(
+                "id, school_id, route_id, staff_member_id, "
+                "device_id, starts_at, ends_at, created_by, "
+                "ended_by, created_at"
+            )
+            .single()
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Driver assignment rejected. Verify that the phone, "
+                "Transport staff member and route are active, and "
+                "that no conflicting assignment exists."
+            ),
+        )
+
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Driver assignment could not be confirmed",
+        )
+
+    return {"assignment": result.data}
+
+@router.get("/transport/gps/assignments")
+async def list_transport_driver_assignments(
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """List driver assignments in the selected school."""
+
+    await require_transport_management_access(user, school_id)
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_driver_assignments")
+            .select(
+                "id, school_id, route_id, staff_member_id, "
+                "device_id, starts_at, ends_at, created_by, "
+                "ended_by, created_at"
+            )
+            .eq("school_id", str(school_id))
+            .order("starts_at", desc=True)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve driver assignments",
+        )
+
+    return {"assignments": result.data or []}
+
+@router.patch(
+    "/transport/gps/assignments/{assignment_id}/close",
+)
+async def close_transport_driver_assignment(
+    assignment_id: UUID,
+    payload: TransportDriverAssignmentClose,
+    school_id: SchoolContext,
+    user: User = Depends(check_assistant_access("transport")),
+) -> dict:
+    """Close an active driver-to-bus assignment without deleting history."""
+
+    await require_transport_management_access(user, school_id)
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("bus_driver_assignments")
+            .update({
+                "ends_at": payload.ends_at.isoformat(),
+                "ended_by": str(user.id),
+            })
+            .eq("id", str(assignment_id))
+            .eq("school_id", str(school_id))
+            .is_("ends_at", "null")
+            .select(
+                "id, school_id, route_id, staff_member_id, "
+                "device_id, starts_at, ends_at, created_by, "
+                "ended_by, created_at"
+            )
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Unable to close the assignment. Verify the end time "
+                "and that the assignment is still active."
+            ),
+        )
+
+    assignments = result.data or []
+
+    if not assignments:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active driver assignment not found in this school",
+        )
+
+    return {"assignment": assignments[0]}

@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 
 from app.core.auth import User
 from app.core.supabase import get_supabase
-
+from uuid import UUID
 
 VALID_ROLES = {
     "super_admin",
@@ -133,4 +133,67 @@ async def require_assistant_access(user: User, assistant: str) -> None:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Your role cannot access this assistant",
+        )
+
+
+async def require_transport_management_access(
+    user: User,
+    school_id: UUID,
+) -> None:
+    """Allow only school administrators and active Transport staff to manage GPS."""
+
+    # Super Admin access is scoped by the validated SchoolContext dependency.
+    if user.role == "super_admin":
+        return
+
+    # School Admin can manage GPS only within their own school.
+    if user.role == "school_admin":
+        if user.school_id != school_id:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "You cannot manage transport devices for another school",
+            )
+        return
+
+    # Only active Transport department staff can manage GPS.
+    if user.role != "staff" or user.school_id != school_id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You are not allowed to manage transport tracking",
+        )
+
+    sb = get_supabase()
+
+    try:
+        result = await (
+            sb.table("staff_members")
+            .select("id, department, is_active")
+            .eq("profile_id", str(user.id))
+            .eq("school_id", str(school_id))
+            .eq("is_active", True)
+            .limit(2)
+            .execute()
+        )
+    except Exception:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Unable to verify Transport staff permissions",
+        )
+
+    records = result.data or []
+
+    if len(records) != 1 or records[0].get("is_active") is not True:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Active staff record missing, inactive, or ambiguous",
+        )
+
+    department = (
+        records[0].get("department") or ""
+    ).strip().casefold()
+
+    if department != "transport":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only Transport department staff can manage GPS tracking",
         )
