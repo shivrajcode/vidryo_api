@@ -44,7 +44,6 @@ class MockQuery:
     async def execute(self):
         return SimpleNamespace(data=self.school)
 
-
 class MockSupabase:
     def __init__(self, school):
         self.school = school
@@ -52,6 +51,43 @@ class MockSupabase:
     def table(self, name):
         assert name == "schools"
         return MockQuery(self.school)
+
+class MockBoardingQuery:
+    def __init__(self, data):
+        self.data = data
+
+    def select(self, *args, **kwargs):
+        return self
+
+    def eq(self, *args, **kwargs):
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    def in_(self, *args, **kwargs):
+        return self
+
+    async def execute(self):
+        return SimpleNamespace(data=self.data)
+
+class MockBoardingSupabase:
+    def __init__(self, school_id, route_id):
+        self.tables = {
+            "transport_routes": [
+                {
+                    "id": str(route_id),
+                }
+            ],
+            "student_transport": [],
+            "boarding_events": [],
+        }
+
+    def table(self, name):
+        if name not in self.tables:
+            raise AssertionError(f"Unexpected table: {name}")
+
+        return MockBoardingQuery(self.tables[name])
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS)
 def test_super_admin_access_with_valid_school(monkeypatch, endpoint):
@@ -978,6 +1014,767 @@ def test_school_admin_can_close_driver_assignment(monkeypatch):
         assert query.filters["id"] == str(assignment_id)
         assert query.filters["school_id"] == str(school_id)
         assert query.filters["ends_at"] == "null"
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+class MockReceptionQuery:
+    def __init__(self, supabase, table_name):
+        self.supabase = supabase
+        self.table_name = table_name
+        self.filters = {}
+        self.inserted_data = None
+        self.operation = "select"
+
+    def select(self, *args, **kwargs):
+        self.operation = "select"
+        return self
+
+    def eq(self, key, value):
+        self.filters[key] = value
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    def insert(self, data):
+        self.operation = "insert"
+        self.inserted_data = data
+        return self
+
+    async def execute(self):
+        records = self.supabase.records[self.table_name]
+
+        if self.operation == "insert":
+            if self.table_name == "pickup_releases":
+                existing_release = next(
+                    (
+                        item
+                        for item in records
+                        if item.get("pickup_event_id")
+                        == self.inserted_data.get("pickup_event_id")
+                    ),
+                    None,
+                )
+
+                if existing_release:
+                    raise Exception(
+                        "Unique constraint violation: pickup event already released"
+                    )
+
+            record = {
+                "id": str(uuid4()),
+                **self.inserted_data,
+            }
+            records.append(record)
+            return SimpleNamespace(data=[record])
+
+        matching = [
+            record
+            for record in records
+            if all(
+                str(record.get(key)) == str(value)
+                for key, value in self.filters.items()
+            )
+        ]
+
+        return SimpleNamespace(data=matching[:1] if self.filters else matching)
+
+class MockReceptionSupabase:
+    def __init__(self, student_id, school_id, authorized_pickups=None):
+        self.records = {
+            "students": [
+                {
+                    "id": str(student_id),
+                    "school_id": str(school_id),
+                }
+            ],
+            "authorized_pickups": authorized_pickups or [],
+            "pickup_events": [],
+            "pickup_releases": [],
+        }
+
+    def table(self, name):
+        if name not in self.records:
+            raise AssertionError(f"Unexpected table: {name}")
+
+        return MockReceptionQuery(self, name)
+
+def test_reception_records_authorized_pickup(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    pickup_id = uuid4()
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[
+            {
+                "id": str(pickup_id),
+                "school_id": str(school_id),
+                "student_id": str(student_id),
+                "person_name": "Sushila Adhikari",
+                "phone": "9800000000",
+                "is_active": True,
+            }
+        ],
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    idempotency_key = uuid4()
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-events",
+                json={
+                    "student_id": str(student_id),
+                    "idempotency_key": str(idempotency_key),
+                    "picked_by_name": "Sushila Adhikari",
+                    "picked_by_phone": "9800000000",
+                },
+            )
+
+        assert response.status_code == 200, response.text
+
+        body = response.json()
+        event = body["event"]
+
+        assert body["release_authorized"] is False
+        assert body["duplicate"] is False
+        assert event["is_authorized"] is True
+        assert event["is_unusual"] is False
+        assert event["authorized_pickup_id"] == str(pickup_id)
+        assert event["recorded_by"] == str(user.id)
+        assert event["idempotency_key"] == str(idempotency_key)
+
+        assert len(mock_supabase.records["pickup_events"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_records_unauthorized_pickup_for_review(monkeypatch):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[],
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-events",
+                json={
+                    "student_id": str(student_id),
+                    "idempotency_key": str(uuid4()),
+                    "picked_by_name": "Unknown Person",
+                    "picked_by_phone": "9811111111",
+                },
+            )
+
+        assert response.status_code == 200, response.text
+
+        body = response.json()
+        event = body["event"]
+
+        assert body["release_authorized"] is False
+        assert body["duplicate"] is False
+        assert event["is_authorized"] is False
+        assert event["is_unusual"] is True
+        assert event["authorized_pickup_id"] is None
+        assert event["flag_reason"] is not None
+
+        assert len(mock_supabase.records["pickup_events"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+@pytest.mark.parametrize(
+    "submitted_phone",
+    [None, "9811111111"],
+    ids=["missing-phone", "mismatched-phone"],
+)
+def test_reception_rejects_pickup_with_missing_or_mismatched_guardian_phone(
+    monkeypatch,
+    submitted_phone,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    pickup_id = uuid4()
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[
+            {
+                "id": str(pickup_id),
+                "school_id": str(school_id),
+                "student_id": str(student_id),
+                "person_name": "Sushila Adhikari",
+                "phone": "9800000000",
+                "is_active": True,
+            }
+        ],
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-events",
+                json={
+                    "student_id": str(student_id),
+                    "idempotency_key": str(uuid4()),
+                    "picked_by_name": "Sushila Adhikari",
+                    "picked_by_phone": submitted_phone,
+                },
+            )
+
+        assert response.status_code == 200, response.text
+
+        body = response.json()
+        event = body["event"]
+
+        assert body["release_authorized"] is False
+        assert body["duplicate"] is False
+        assert event["is_authorized"] is False
+        assert event["is_unusual"] is True
+        assert event["authorized_pickup_id"] is None
+        assert event["flag_reason"] is not None
+
+        assert len(mock_supabase.records["pickup_events"]) == 1
+        assert len(mock_supabase.records["pickup_releases"]) == 0
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_duplicate_pickup_submission_is_not_recorded_twice(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    user = make_user("school_admin", school_id)
+    idempotency_key = uuid4()
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    payload = {
+        "student_id": str(student_id),
+        "idempotency_key": str(idempotency_key),
+        "picked_by_name": "Unknown Person",
+        "picked_by_phone": "9811111111",
+    }
+
+    try:
+        with TestClient(app) as client:
+            first_response = client.post(
+                "/api/operations/reception/pickup-events",
+                json=payload,
+            )
+            second_response = client.post(
+                "/api/operations/reception/pickup-events",
+                json=payload,
+            )
+
+        assert first_response.status_code == 200, first_response.text
+        assert second_response.status_code == 200, second_response.text
+
+        assert first_response.json()["duplicate"] is False
+        assert second_response.json()["duplicate"] is True
+
+        assert (
+            first_response.json()["event"]["id"]
+            == second_response.json()["event"]["id"]
+        )
+
+        assert len(mock_supabase.records["pickup_events"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_rejects_reused_idempotency_key_for_different_pickup(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    user = make_user("school_admin", school_id)
+    idempotency_key = uuid4()
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[],
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            first_response = client.post(
+                "/api/operations/reception/pickup-events",
+                json={
+                    "student_id": str(student_id),
+                    "idempotency_key": str(idempotency_key),
+                    "picked_by_name": "Unknown Person",
+                    "picked_by_phone": "9811111111",
+                },
+            )
+
+            second_response = client.post(
+                "/api/operations/reception/pickup-events",
+                json={
+                    "student_id": str(student_id),
+                    "idempotency_key": str(idempotency_key),
+                    "picked_by_name": "Different Person",
+                    "picked_by_phone": "9811111111",
+                },
+            )
+
+        assert first_response.status_code == 200, first_response.text
+        assert second_response.status_code == 409, second_response.text
+        assert "different pickup request" in second_response.json()["detail"]
+        assert len(mock_supabase.records["pickup_events"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_releases_student_to_authorized_pickup(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    pickup_id = uuid4()
+    event_id = uuid4()
+
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[
+            {
+                "id": str(pickup_id),
+                "school_id": str(school_id),
+                "student_id": str(student_id),
+                "person_name": "Sushila Adhikari",
+                "phone": "9800000000",
+                "is_active": True,
+            }
+        ],
+    )
+
+    mock_supabase.records["pickup_events"].append(
+        {
+            "id": str(event_id),
+            "school_id": str(school_id),
+            "student_id": str(student_id),
+            "picked_by_name": "Sushila Adhikari",
+            "picked_by_phone": "9800000000",
+            "authorized_pickup_id": str(pickup_id),
+            "is_authorized": True,
+            "is_unusual": False,
+        }
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    payload = {
+        "pickup_event_id": str(event_id),
+        "idempotency_key": str(uuid4()),
+        "verification_method": "in_person_identity_check",
+        "verification_notes": "Identity checked in person",
+    }
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-releases",
+                json=payload,
+            )
+
+        assert response.status_code == 200, response.text
+
+        result = response.json()
+
+        assert result["duplicate"] is False
+        assert result["release"]["pickup_event_id"] == str(event_id)
+        assert result["release"]["student_id"] == str(student_id)
+        assert result["release"]["authorized_pickup_id"] == str(pickup_id)
+        assert result["release"]["released_by"] == str(user.id)
+
+        assert len(mock_supabase.records["pickup_releases"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_refuses_unauthorized_pickup_release(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    pickup_id = uuid4()
+    event_id = uuid4()
+
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[
+            {
+                "id": str(pickup_id),
+                "school_id": str(school_id),
+                "student_id": str(student_id),
+                "person_name": "Sushila Adhikari",
+                "phone": "9800000000",
+                "is_active": True,
+            }
+        ],
+    )
+
+    mock_supabase.records["pickup_events"].append(
+        {
+            "id": str(event_id),
+            "school_id": str(school_id),
+            "student_id": str(student_id),
+            "picked_by_name": "Unknown Person",
+            "picked_by_phone": "9811111111",
+            "authorized_pickup_id": None,
+            "is_authorized": False,
+            "is_unusual": True,
+            "flag_reason": "Pickup person is not an authorized guardian",
+        }
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    payload = {
+        "pickup_event_id": str(event_id),
+        "idempotency_key": str(uuid4()),
+        "verification_method": "in_person_identity_check",
+        "verification_notes": "Identity checked in person",
+    }
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-releases",
+                json=payload,
+            )
+
+        assert response.status_code == 403, response.text
+
+        assert len(mock_supabase.records["pickup_releases"]) == 0
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_refuses_second_release_for_same_pickup_event(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    pickup_id = uuid4()
+    event_id = uuid4()
+
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+        authorized_pickups=[
+            {
+                "id": str(pickup_id),
+                "school_id": str(school_id),
+                "student_id": str(student_id),
+                "person_name": "Sushila Adhikari",
+                "phone": "9800000000",
+                "is_active": True,
+            }
+        ],
+    )
+
+    mock_supabase.records["pickup_events"].append(
+        {
+            "id": str(event_id),
+            "school_id": str(school_id),
+            "student_id": str(student_id),
+            "picked_by_name": "Sushila Adhikari",
+            "picked_by_phone": "9800000000",
+            "authorized_pickup_id": str(pickup_id),
+            "is_authorized": True,
+            "is_unusual": False,
+        }
+    )
+
+    mock_supabase.records["pickup_releases"].append(
+        {
+            "id": str(uuid4()),
+            "school_id": str(school_id),
+            "pickup_event_id": str(event_id),
+            "student_id": str(student_id),
+            "authorized_pickup_id": str(pickup_id),
+            "released_by": str(user.id),
+            "idempotency_key": str(uuid4()),
+        }
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    payload = {
+        "pickup_event_id": str(event_id),
+        "idempotency_key": str(uuid4()),
+        "verification_method": "in_person_identity_check",
+        "verification_notes": "Second release attempt",
+    }
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-releases",
+                json=payload,
+            )
+
+        assert response.status_code == 409, response.text
+        assert len(mock_supabase.records["pickup_releases"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_same_release_idempotency_key_returns_existing_release(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    event_id = uuid4()
+    pickup_id = uuid4()
+    release_id = uuid4()
+    idempotency_key = uuid4()
+
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+    )
+
+    existing_release = {
+        "id": str(release_id),
+        "school_id": str(school_id),
+        "pickup_event_id": str(event_id),
+        "student_id": str(student_id),
+        "authorized_pickup_id": str(pickup_id),
+        "released_by": str(user.id),
+        "idempotency_key": str(idempotency_key),
+    }
+
+    mock_supabase.records["pickup_releases"].append(existing_release)
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-releases",
+                json={
+                    "pickup_event_id": str(event_id),
+                    "idempotency_key": str(idempotency_key),
+                    "verification_method": "in_person_identity_check",
+                },
+            )
+
+        assert response.status_code == 200, response.text
+
+        result = response.json()
+
+        assert result["duplicate"] is True
+        assert result["release"]["id"] == str(release_id)
+        assert result["release"]["pickup_event_id"] == str(event_id)
+
+        assert len(mock_supabase.records["pickup_releases"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_reception_rejects_release_idempotency_key_for_different_event(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    student_id = uuid4()
+    first_event_id = uuid4()
+    second_event_id = uuid4()
+    pickup_id = uuid4()
+    idempotency_key = uuid4()
+
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockReceptionSupabase(
+        student_id=student_id,
+        school_id=school_id,
+    )
+
+    mock_supabase.records["pickup_releases"].append(
+        {
+            "id": str(uuid4()),
+            "school_id": str(school_id),
+            "pickup_event_id": str(first_event_id),
+            "student_id": str(student_id),
+            "authorized_pickup_id": str(pickup_id),
+            "released_by": str(user.id),
+            "idempotency_key": str(idempotency_key),
+        }
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/operations/reception/pickup-releases",
+                json={
+                    "pickup_event_id": str(second_event_id),
+                    "idempotency_key": str(idempotency_key),
+                    "verification_method": "in_person_identity_check",
+                },
+            )
+
+        assert response.status_code == 409, response.text
+        assert "another release" in response.json()["detail"]
+        assert len(mock_supabase.records["pickup_releases"]) == 1
+
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+def test_boarding_evaluation_returns_empty_list_for_route_without_students(
+    monkeypatch,
+):
+    import app.modules.operations.router as operations_router
+
+    school_id = uuid4()
+    route_id = uuid4()
+    user = make_user("school_admin", school_id)
+
+    mock_supabase = MockBoardingSupabase(
+        school_id=school_id,
+        route_id=route_id,
+    )
+
+    monkeypatch.setattr(
+        operations_router,
+        "get_supabase",
+        lambda: mock_supabase,
+    )
+
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                f"/api/operations/transport/routes/{route_id}/boarding-evaluation",
+                params={
+                    "trip_date": "2026-12-29",
+                    "direction": "to_school",
+                },
+            )
+
+        assert response.status_code == 200, response.text
+        assert response.json() == []
 
     finally:
         app.dependency_overrides.pop(get_current_user, None)

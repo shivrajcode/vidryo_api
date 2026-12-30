@@ -39,7 +39,11 @@ export default function App() {
               <Route path="operations" element={<Operations />} />
               <Route
                 path="operations/library"
-                element={<Library />}
+                element={
+                  <RequireRole roles={roles("library")}>
+                    <Library />
+                  </RequireRole>
+                }
               />
               <Route
                 path="operations/transport"
@@ -48,7 +52,14 @@ export default function App() {
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />
-              <Route path="library" element={<Library />} />
+              <Route
+                path="library"
+                element={
+                  <RequireRole roles={roles("library")}>
+                    <Library />
+                  </RequireRole>
+                }
+              />
             </Route>
             {/* Printable sheets: no app shell around them. */}
             <Route path="app/report-cards/print" element={<RequireRole roles={roles("report-cards")}><ReportCardsPrint /></RequireRole>} />

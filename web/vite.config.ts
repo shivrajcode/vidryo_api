@@ -5,18 +5,15 @@ import react from "@vitejs/plugin-react";
 // Build: static files in dist/, served by Vercel (or by FastAPI when you run it alone).
 export default defineConfig({
   plugins: [react()],
-  // Dev: the React app runs on :5173 and forwards /api to FastAPI on :8001.
- server: {
-  port: 5173,
-
-  allowedHosts: [
-  "america-latinas-effectively-echo.trycloudflare.com",
-],
-
-  proxy: {
-    "/api": "http://127.0.0.1:8001",
+  server: {
+    port: 5173,
+    allowedHosts: [
+      "america-latinas-effectively-echo.trycloudflare.com",
+    ],
+    proxy: {
+      "/api": "http://127.0.0.1:8000",
+    },
   },
-},
   build: {
     target: "es2022",
     rollupOptions: {

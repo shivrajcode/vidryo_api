@@ -26,6 +26,21 @@ export const NAV: NavItem[] = [
     "student",
   ],
 },
+
+  {
+    id: "library",
+    label: "Library",
+    to: "/app/library",
+    icon: "doc",
+    roles: [
+      "super_admin",
+      "school_admin",
+      "staff",
+      "parent",
+      "student",
+    ],
+  },
+
   {
     id: "report-cards",
     label: "Report cards",

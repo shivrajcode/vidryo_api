@@ -2,46 +2,41 @@
 Read-only, limited by role and staff department.
 Owner: Anuj
 """
-from fastapi import Response
-import secrets
-import hashlib
 
+import hashlib
+import logging
+import secrets
+from datetime import date, datetime, time, timedelta
+from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from datetime import timedelta
-
-from datetime import date, datetime, time
-from zoneinfo import ZoneInfo
-
-from datetime import date
-from typing import Literal
-
-from uuid import UUID
-from fastapi import HTTPException, status
-from app.modules.operations.school_context import SchoolContext
-from fastapi import APIRouter, Depends
-from fastapi import HTTPException, status
-
-from app.core.supabase import get_supabase
 from app.core.auth import CurrentUser, User
+from app.core.supabase import get_supabase
+from app.modules.operations.library import (
+    create_library_borrow_request,
+    get_library_loans,
+    get_pending_library_borrow_requests,
+    search_books,
+)
 from app.modules.operations.permissions import (
     require_assistant_access,
     require_transport_management_access,
 )
-from app.modules.operations.library import (
-    search_books,
-    get_library_loans,
-    create_library_borrow_request,
-    get_pending_library_borrow_requests,
-)
+from app.modules.operations.school_context import SchoolContext
 from app.modules.operations.schemas import (
     LibraryBorrowRequestCreate,
+    TransportDriverAssignmentClose,
+    TransportDriverAssignmentCreate,
     TransportGPSDeviceCreate,
     TransportGPSLocationCreate,
-    TransportDriverAssignmentCreate,
-    TransportDriverAssignmentClose,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -849,18 +844,18 @@ async def evaluate_route_boarding(
 
         if student_ids:
             attendance_result = await (
-        sb.table("attendance_records")
-        .select("student_id, status")
-        .eq("school_id", str(school_id))
-        .eq("date", trip_date.isoformat())
-        .in_("student_id", student_ids)
-        .execute()
-        )
+                sb.table("attendance_records")
+                .select("student_id, status")
+                .eq("school_id", str(school_id))
+                .eq("date", trip_date.isoformat())
+                .in_("student_id", student_ids)
+                .execute()
+            )
 
-        attendance_by_student = {
-        row["student_id"]: row["status"]
-        for row in (attendance_result.data or [])
-        }
+            attendance_by_student = {
+                row["student_id"]: row["status"]
+                for row in (attendance_result.data or [])
+            }
 
         # Retrieve schedules for the assigned stops.
         stop_ids = list({
@@ -1506,6 +1501,28 @@ async def create_reception_pickup_event(
 
     sb = get_supabase()
 
+    def same_pickup_request(existing: dict) -> bool:
+        """Check whether an idempotency key represents the same pickup."""
+        existing_name = (
+            str(existing.get("picked_by_name") or "").strip().casefold()
+        )
+        submitted_name = request.picked_by_name.strip().casefold()
+
+        existing_phone = (
+            str(existing.get("picked_by_phone") or "").strip() or None
+        )
+        submitted_phone = (
+            request.picked_by_phone.strip()
+            if request.picked_by_phone
+            else None
+        )
+
+        return (
+            str(existing.get("student_id")) == str(request.student_id)
+            and existing_name == submitted_name
+            and existing_phone == submitted_phone
+        )
+
     try:
         # 1. Verify the student belongs to the selected school.
         student_result = await (
@@ -1535,14 +1552,25 @@ async def create_reception_pickup_event(
         )
 
         if existing_result.data:
+            existing = existing_result.data[0]
+
+            if not same_pickup_request(existing):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "This idempotency key was already used "
+                        "for a different pickup request"
+                    ),
+                )
+
             return {
                 "assistant": "reception",
                 "message": "Pickup attempt was already recorded",
-                "event": existing_result.data[0],
+                "event": existing,
                 "release_authorized": False,
                 "duplicate": True,
             }
-        # 2. Find an active authorized pickup person.
+        # 3. Find an active authorized pickup person.
         authorized_result = await (
             sb.table("authorized_pickups")
             .select("id, person_name, phone")
@@ -1575,8 +1603,9 @@ async def create_reception_pickup_event(
             )
 
             phone_matches = (
-                submitted_phone is None
-                or person.get("phone") == submitted_phone
+                bool(submitted_phone)
+                and bool(person.get("phone"))
+                and person["phone"].strip() == submitted_phone
             )
 
             if name_matches and phone_matches:
@@ -1628,10 +1657,21 @@ async def create_reception_pickup_event(
             )
 
             if duplicate_result.data:
+                existing = duplicate_result.data[0]
+
+                if not same_pickup_request(existing):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "This idempotency key was already used "
+                            "for a different pickup request"
+                        ),
+                    )
+
                 return {
                     "assistant": "reception",
                     "message": "Pickup attempt was already recorded",
-                    "event": duplicate_result.data[0],
+                    "event": existing,
                     "release_authorized": False,
                     "duplicate": True,
                 }
@@ -1781,13 +1821,13 @@ async def create_reception_pickup_release(
             )
 
         if (
-            event.get("picked_by_phone")
-            and guardian.get("phone")
-            and event["picked_by_phone"] != guardian["phone"]
+            not event.get("picked_by_phone")
+            or not guardian.get("phone")
+            or event["picked_by_phone"].strip() != guardian["phone"].strip()
         ):
             raise HTTPException(
                 status_code=403,
-                detail="Pickup phone does not match the authorized guardian record",
+                detail="Pickup phone is missing or does not match the authorized guardian record",
             )
 
         # 6. Prepare the actual handover audit record.

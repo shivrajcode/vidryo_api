@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { usePageTitle } from "../components/AppShell";
 import { ErrorBanner, Skeleton } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
+import { useSchoolContext } from "../lib/schoolContext";
+import { useApi } from "../lib/useApi";
 
 interface Book {
   id: string;
@@ -46,17 +48,9 @@ interface LibraryBorrowRequest {
 export default function Library() {
   usePageTitle("Library Assistant");
   const me = useMe();
-
-  const [loans, setLoans] = useState<LibraryLoan[]>([]);
-  const [loansLoading, setLoansLoading] = useState(false);
-  const [loansError, setLoansError] = useState<Error | null>(null);
-  const [loansReload, setLoansReload] = useState(0);
-  const [borrowRequests, setBorrowRequests] = useState<LibraryBorrowRequest[]>(
-    [],
-  );
-  const [requestsLoading, setRequestsLoading] = useState(false);
-  const [requestsError, setRequestsError] = useState<Error | null>(null);
-  const [requestsReload, setRequestsReload] = useState(0);
+  const { selectedSchoolId, loading: schoolsLoading, error: schoolsError } =
+    useSchoolContext();
+  const needsSchool = me.role === "super_admin" && !selectedSchoolId;
   const canViewLoans = [
     "parent",
     "student",
@@ -69,17 +63,53 @@ export default function Library() {
     "school_admin",
     "super_admin",
   ].includes(me.role);
+  const loansPath = !canViewLoans || needsSchool
+    ? null
+    : me.role === "parent" || me.role === "student"
+      ? "/api/operations/library/my-loans"
+      : "/api/operations/library/loans";
 
-  const [books, setBooks] = useState<Book[]>([]);
+  const {
+    data: loans = [],
+    loading: loansLoading,
+    error: loansError,
+    reload: reloadLoans,
+  } = useApi<LibraryLoan[]>(loansPath);
+  const requestsPath =
+    !canReviewBorrowRequests || needsSchool
+      ? null
+      : "/api/operations/library/borrow-requests";
+
+  const {
+    data: borrowRequests = [],
+    loading: requestsLoading,
+    error: requestsError,
+    reload: reloadRequests,
+  } = useApi<LibraryBorrowRequest[]>(requestsPath);
+
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [requestingBook, setRequestingBook] = useState(false);
   const [requestMessage, setRequestMessage] = useState("");
   const [requestError, setRequestError] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const [reload, setReload] = useState(0);
+  const booksParams = new URLSearchParams({
+    page: "1",
+    page_size: "50",
+  });
+
+  if (search.trim()) booksParams.set("q", search.trim());
+
+  const booksPath = needsSchool
+    ? null
+    : `/api/operations/library/books?${booksParams.toString()}`;
+
+  const {
+    data: books = [],
+    loading,
+    error,
+    reload,
+  } = useApi<Book[]>(booksPath);
 
   async function requestToBorrow(book: Book) {
     setRequestingBook(true);
@@ -103,110 +133,44 @@ export default function Library() {
       setRequestingBook(false);
     }
   }
-  useEffect(() => {
-    let active = true;
-
-    async function loadBooks() {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const params = new URLSearchParams({
-          page: "1",
-          page_size: "50",
-        });
-
-        if (search.trim()) params.set("q", search.trim());
-
-        const result = await api<Book[]>(
-          `/api/operations/library/books?${params.toString()}`,
-        );
-
-        if (active) setBooks(result);
-      } catch (err) {
-        if (active) setError(err as Error);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    void loadBooks();
-
-    return () => {
-      active = false;
-    };
-  }, [search, reload]);
-
-  useEffect(() => {
-    if (!canViewLoans) return;
-
-    let active = true;
-
-    async function loadLoans() {
-      setLoansLoading(true);
-      setLoansError(null);
-
-      try {
-        const endpoint =
-          me.role === "parent" || me.role === "student"
-            ? "/api/operations/library/my-loans"
-            : "/api/operations/library/loans";
-
-        const result = await api<LibraryLoan[]>(endpoint);
-
-        if (active) setLoans(result);
-      } catch (err) {
-        if (active) setLoansError(err as Error);
-      } finally {
-        if (active) setLoansLoading(false);
-      }
-    }
-
-    void loadLoans();
-
-    return () => {
-      active = false;
-    };
-  }, [canViewLoans, me.role, loansReload]);
-
-  useEffect(() => {
-    if (!canReviewBorrowRequests) return;
-
-    let active = true;
-
-    async function loadBorrowRequests() {
-      setRequestsLoading(true);
-      setRequestsError(null);
-
-      try {
-        const result = await api<LibraryBorrowRequest[]>(
-          "/api/operations/library/borrow-requests",
-        );
-
-        if (active) {
-          setBorrowRequests(result);
-        }
-      } catch (err) {
-        if (active) {
-          setRequestsError(err as Error);
-        }
-      } finally {
-        if (active) {
-          setRequestsLoading(false);
-        }
-      }
-    }
-
-    void loadBorrowRequests();
-
-    return () => {
-      active = false;
-    };
-  }, [canReviewBorrowRequests, requestsReload]);
-
   function handleSearch(event: FormEvent) {
     event.preventDefault();
     setSearch(query.trim());
+  }
+
+  if (me.role === "super_admin" && schoolsLoading) {
+    return (
+      <div className="page">
+        <h2>Library Assistant</h2>
+        <p className="muted">Loading schools...</p>
+      </div>
+    );
+  }
+
+  if (me.role === "super_admin" && schoolsError) {
+    return (
+      <div className="page">
+        <h2>Library Assistant</h2>
+        <ErrorBanner error={schoolsError} />
+      </div>
+    );
+  }
+
+  if (needsSchool) {
+    return (
+      <div className="page">
+        <h2>Library Assistant</h2>
+        <section className="panel">
+          <div className="panel-body">
+            <h3>No school selected</h3>
+            <p className="muted">
+              Select a school using the global school selector in the
+              header before opening the Library Assistant.
+            </p>
+          </div>
+        </section>
+      </div>
+    );
   }
 
   return (
@@ -246,7 +210,7 @@ export default function Library() {
 
       <ErrorBanner
         error={error}
-        onRetry={() => setReload((value) => value + 1)}
+        onRetry={() => void reload()}
       />
 
       <div className="row-between">
@@ -390,7 +354,7 @@ export default function Library() {
             <h2>Pending Borrow Requests</h2>
             <button
               type="button"
-              onClick={() => setRequestsReload((value) => value + 1)}
+              onClick={() => void reloadRequests()}
             >
               Refresh
             </button>
@@ -456,7 +420,7 @@ export default function Library() {
 
           <ErrorBanner
             error={loansError}
-            onRetry={() => setLoansReload((value) => value + 1)}
+            onRetry={() => void reloadLoans()}
           />
 
           {loansLoading ? (
