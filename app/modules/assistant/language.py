@@ -124,6 +124,11 @@ TOPIC_KEYWORDS = {
         "नतिजा",
         "परिणाम",
         "प्राप्ताङ्क",
+        "अंक",
+        "अङ्क",
+        "नम्बर",
+        r"natija",
+        r"anka",
     ],
     "timetable": [
         r"timetable",
@@ -289,25 +294,53 @@ def asks_about_today(text: str) -> bool:
 
 
 def asks_about_someone_else(text: str, me: dict, everyone: list[dict]) -> bool:
-    """True if the question refers to another student (by phrase, name or code)."""
-    lowered = text.lower()
+    """Accept selected-student references and the supported record-question vocabulary.
+
+    Unknown words may be names. Never resolve them through a school-wide roster.
+    """
+    lowered = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    lowered = re.sub(r"\b(what|when|how|who)'s\b", r"\1 is", lowered)
     if _contains(lowered, OTHER_STUDENT_PHRASES):
         return True
-    if any(
-        code != me["student_code"].lower()
-        for code in re.findall(r"(?<![a-z0-9])s\d{3,}", lowered)
-    ):
-        return True
-
-    my_words = set(f"{me['full_name']} {me['name_ne']}".lower().split())
-    for other in everyone:
-        if other["id"] == me["id"]:
+    for row in everyone:
+        if row["id"] == me["id"]:
             continue
-        other_words = (
-            set(f"{other['full_name']} {other['name_ne']}".lower().split()) - my_words
-        )
-        if _contains(
-            lowered, [w if DEVANAGARI.search(w) else re.escape(w) for w in other_words]
-        ):
-            return True
-    return False
+        for key in ("full_name", "student_code"):
+            value = row.get(key)
+            if value and re.search(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", lowered):
+                return True
+    for key in ("full_name", "student_code"):
+        value = me.get(key)
+        if value:
+            lowered = re.sub(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", " my ", lowered)
+
+    # A possessive identifies a person even when their name is also a school term.
+    if re.search(r"\b(?!my\b|child\b|son\b|daughter\b|kid\b|today\b|yesterday\b|school\b)\w+'s\b", lowered):
+        return True
+    # Strip complete recognized phrases, then validate every remaining word.
+    for pattern in TOPIC_PATTERNS.values():
+        lowered = pattern.sub(" ", lowered)
+    lowered = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", lowered)
+    return any(word not in RECORD_WORDS for word in re.findall(r"[\w\u0900-\u0963]+", lowered))
+
+
+RECORD_WORDS = frozenset("""
+a an the and or of to for from on in at by as about with plus is are am was were been
+be has have had do did does i me my mine our we child children son daughter kid s student
+what which when how much many any all show list tell give get got check please see view
+last this next today yesterday tomorrow week month day days school class term year exam
+monthly weekly latest upcoming overdue due remaining outstanding unpaid paid total
+start starts end scheduled first before after earlier personal that it explain nepali
+three marked late excused trend percentage percent rate history summary record records
+english math maths mathematics science social studies friday monday tuesday wednesday
+thursday saturday sunday register roll call bill invoice lesson task deadline paper
+announcement bulletin inbox message dues campus arrival missing payment reminder schedule
+classwork classroom hw home work posted been on time before office say
+mero mera meri hamro malai ma maile bachcha bachha chhora chhori santan ko ka ki le lai
+kati cha chha chaina kasto kahile baki baaki bhayo bhaye aaja aja bholi hijo gareko garnu
+parne dekhau dekhaunus bhana bhannus kun chu chhu thiyo ra ma gayo gayena gako mahina din
+hajir aayo payo parikshama chhorako chhoriko chhoraka chhorika hajiri dekhaunuhos
+मेरो मेरी मेरा हाम्रो म मलाई बच्चा छोरा छोरी सन्तान विद्यार्थी को का की ले लाई
+परीक्षामा पायो पाइयो आयो कस्तो मेरो छोराको छोरीको बच्चाको विद्यार्थीको आज भोलि हिजो यो गत महिना हप्ता दिन कति छ छन् कहिले देखाऊ देखाउनुहोस्
+बुझाउने तिरेको विवरण सुरु हुन्छ र दुवै कक्षाको मा री ी
+""".split())

@@ -33,6 +33,7 @@ def database(data):
             "limit",
             "range",
             "update",
+            "delete",
         ):
             getattr(q, operation).return_value = q
         q.execute = AsyncMock(return_value=Row(data=rows))
@@ -99,7 +100,7 @@ async def test_quota_fallback_and_private_prompt():
     sid = uuid4()
     db, queries = database(
         {
-            "students": [dict(id=str(sid), class_id=None)],
+            "students": [dict(id=str(sid), full_name="Synthetic Person", class_id=None)],
             "attendance_records": [],
             "family_attendance_days": [],
         }
@@ -115,7 +116,7 @@ async def test_quota_fallback_and_private_prompt():
     )
     assert (
         reply["route"] == "local fallback"
-        and reply["cards"][0]["metrics"]["Present / marked (%)"] is None
+        and reply["cards"][0]["metrics"]["Attendance (%)"] is None
     )
     assert "Synthetic Person" not in gateway.run.call_args.args[2]
     queries["students"].eq.assert_any_call("profile_id", str(u.id))
@@ -205,7 +206,7 @@ async def test_missing_mark_and_calendar(school_day, eligible, unmarked):
         unmarked,
         0,
     )
-    assert metrics["Present / marked (%)"] is None
+    assert metrics["Attendance (%)"] is None
 
 
 @pytest.mark.anyio
@@ -235,3 +236,176 @@ async def test_notice_suggestion_keeps_personal_text_local():
         "Synthetic" not in gateway.run.call_args.args[2]
         and "321" not in gateway.run.call_args.args[2]
     )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("question,previous", [
+    ("Show Sita Rai's attendance", ""),
+    ("show fees for sita rai", ""),
+    ("Was Sita present today?", ""),
+    ("Sita Rai ko homework dekhau", ""),
+    ("सीता राईको नतिजा देखाउनुहोस्", ""),
+    ("Explain this in Nepali", "Show Sita Rai's marks"),
+    ("Show Second Child’s attendance", ""),
+])
+@pytest.mark.parametrize("role", ["parent", "student"])
+async def test_identity_refusal_precedes_records_and_gateway(question, previous, role):
+    sid = uuid4()
+    linked = [{"id": str(sid), "full_name": "Selected Child"}]
+    if role == "parent":
+        linked.append({"id": str(uuid4()), "full_name": "Second Child"})
+    db, queries = database({
+        "students": linked,
+        "parent_students": [{"student_id": row["id"]} for row in linked],
+    })
+    gateway = AsyncMock()
+    reply = await ask(AskIn(student_id=sid, question=question, previous_question=previous,
+                            previous_topic="attendance"), Row(app=Row(state=Row(supabase=db))),
+                      user(role), gateway)
+    assert reply["route"] == "privacy" and reply["cards"] == [] and reply["answer"]
+    gateway.run.assert_not_awaited()
+    assert all(call.args[0] in queries for call in db.table.call_args_list)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("question", ["What is my child's attendance?", "मेरो छोराको हाजिरी",
+                                     "mero chhora ko hajiri", "Show Selected Child’s attendance"])
+async def test_selected_child_can_read_attendance(question):
+    sid = uuid4()
+    db, queries = database({
+        "students": [{"id": str(sid), "full_name": "Selected Child"}],
+        "parent_students": [{"student_id": str(sid)}],
+        "attendance_records": [], "family_attendance_days": [],
+    })
+    reply = await ask(AskIn(student_id=sid, question=question), Row(app=Row(state=Row(supabase=db))),
+                      user(), AsyncMock())
+    assert reply["cards"][0]["type"] == "attendance"
+    queries["attendance_records"].eq.assert_any_call("student_id", str(sid))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("statuses,percent", [
+    ([], None), (["excused"], None), (["present"], 100), (["absent"], 0),
+    (["late"], 100), (["present", "absent", "late", "excused"], 66.7),
+])
+async def test_assistant_and_report_card_attendance(statuses, percent):
+    from decimal import Decimal
+    from app.modules.report_cards.facts import compute_facts, SubjectMark
+
+    rows = [{"date": f"2026-12-{i+1:02}", "status": status} for i, status in enumerate(statuses)]
+    db, _ = database({"attendance_records": rows, "family_attendance_days": []})
+    (card,) = await cards_for(db, user(), {"id": "s"}, "attendance trend", ["attendance"])
+    facts = compute_facts(student_name="Fixture", class_name="A", exam_name="Term",
+                          marks=[SubjectMark("Math", Decimal(1), Decimal(2))],
+                          attendance_statuses=statuses)
+    assert card["metrics"]["Attendance (%)"] == percent
+    assert (facts["attendance"] or {}).get("percent") == percent
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("marks", [[], [{"marks_obtained": 50}]])
+@pytest.mark.parametrize("language", ["en", "ne", "roman"])
+async def test_unreleased_exam_marks_are_never_read(marks, language):
+    sid = uuid4()
+    db, queries = database({"students": [{"id": str(sid)}], "exam_results": marks})
+    reply = await ask(AskIn(student_id=sid, question="What marks did my child get?", language=language),
+                      Row(app=Row(state=Row(supabase=db))), user("student"), AsyncMock())
+    assert reply["language"] == language and reply["cards"][0]["type"] == "results"
+    assert reply["cards"][0]["rows"] == [] and reply["answer"]
+    queries["exam_results"].execute.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("role", ["teacher", "school_admin"])
+@pytest.mark.parametrize("action", ["edit", "delete"])
+async def test_draft_mutations_are_conditional(role, action):
+    from fastapi import HTTPException
+    from app.modules.assistant import notices
+
+    u, draft_id = user(role), uuid4()
+    db, q = database({"notice_drafts": [{"id": str(draft_id)}]})
+    req = Row(app=Row(state=Row(supabase=db)))
+    async def mutate():
+        if action == "edit":
+            return await notices.edit(draft_id, notices.Draft(title="Title", body="Body"), req, u)
+        return await notices.delete(draft_id, req, u)
+    await mutate()
+    query = q["notice_drafts"]
+    for key, value in [("id", str(draft_id)), ("school_id", str(u.school_id)), ("status", "draft")]:
+        query.eq.assert_any_call(key, value)
+    if role == "teacher":
+        query.eq.assert_any_call("created_by", str(u.id))
+    query.execute.return_value = Row(data=[])
+    with pytest.raises(HTTPException) as error:
+        await mutate()
+    assert error.value.status_code == 409
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("role", ["teacher", "student", "parent", "school_admin"])
+async def test_only_school_admin_can_reject_review(role):
+    from fastapi import HTTPException
+    from app.modules.assistant.notices import transition
+
+    u = user(role)
+    db, q = database({"notice_drafts": [{"status": "rejected"}]})
+    args = (uuid4(), "reject", Row(app=Row(state=Row(supabase=db))), u)
+    if role != "school_admin":
+        with pytest.raises(HTTPException) as error:
+            await transition(*args)
+        assert error.value.status_code == 403
+        db.table.assert_not_called()
+        return
+    assert await transition(*args) == {"status": "rejected"}
+    q["notice_drafts"].eq.assert_any_call("status", "review")
+    q["notice_drafts"].eq.assert_any_call("school_id", str(u.school_id))
+    assert q["notice_drafts"].update.call_args.args[0]["rejected_by"] == str(u.id)
+    q["notice_drafts"].execute.return_value = Row(data=[])
+    with pytest.raises(HTTPException) as error:
+        await transition(*args)
+    assert error.value.status_code == 409
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", ["edit", "delete"])
+@pytest.mark.parametrize("role", ["student", "parent"])
+async def test_family_cannot_mutate_drafts(action, role):
+    from fastapi import HTTPException
+    from app.modules.assistant import notices
+
+    with pytest.raises(HTTPException) as error:
+        if action == "edit":
+            await notices.edit(uuid4(), notices.Draft(title="T", body="B"), None, user(role))
+        else:
+            await notices.delete(uuid4(), None, user(role))
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("fields", [
+    {"body": " "}, {"title": " "}, {"audience": "unknown"}, {"language": "invalid"}
+])
+def test_notice_content_validation(fields):
+    from app.modules.assistant.schemas import Draft
+
+    with pytest.raises(ValidationError):
+        Draft(**({"title": "Title", "body": "Body"} | fields))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("role", ["parent", "student"])
+async def test_foreign_student_id_denied_before_results_or_ai(role):
+    from fastapi import HTTPException
+
+    u = user(role)
+    allowed_id, foreign_id = uuid4(), uuid4()
+    db, queries = database({"students": [{"id": str(allowed_id)}],
+                            "parent_students": [{"student_id": str(allowed_id)}]})
+    gateway = AsyncMock()
+    with pytest.raises(HTTPException) as error:
+        await ask(AskIn(student_id=foreign_id, question="What marks did my child get?"),
+                  Row(app=Row(state=Row(supabase=db))), u, gateway)
+    assert error.value.status_code == 403
+    queries["students"].eq.assert_any_call("school_id", str(u.school_id))
+    if role == "parent":
+        queries["parent_students"].eq.assert_any_call("school_id", str(u.school_id))
+    gateway.run.assert_not_awaited()

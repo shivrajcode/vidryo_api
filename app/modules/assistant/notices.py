@@ -48,7 +48,7 @@ async def target_classes(request: Request, user: CurrentUser):
 async def list_drafts(request: Request, user: CurrentUser):
     query = (
         request.app.state.supabase.table("notice_drafts")
-        .select("id,title,body,audience,status,class_id,expires_at")
+        .select("id,title,body,audience,status,class_id,expires_at,language")
         .eq("school_id", scope(user))
     )
     if user.role == "teacher":
@@ -56,14 +56,18 @@ async def list_drafts(request: Request, user: CurrentUser):
     return (await query.execute()).data
 
 
-@router.post("")
-async def create(body: Draft, request: Request, user: CurrentUser):
+async def validate_target(body: Draft, request: Request, user: CurrentUser):
     if body.expires_at and body.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(422, "Choose a future expiry time.")
     if body.class_id and not any(
         row["id"] == str(body.class_id) for row in await target_classes(request, user)
     ):
         raise HTTPException(403, "You cannot target that class.")
+
+
+@router.post("")
+async def create(body: Draft, request: Request, user: CurrentUser):
+    await validate_target(body, request, user)
     row = dict(
         school_id=scope(user),
         created_by=str(user.id),
@@ -74,13 +78,37 @@ async def create(body: Draft, request: Request, user: CurrentUser):
     ).data[0]
 
 
+def editable(query, draft_id, user):
+    query = query.eq("school_id", scope(user)).eq("id", str(draft_id)).eq("status", "draft")
+    return query.eq("created_by", str(user.id)) if user.role == "teacher" else query
+
+
+@router.put("/{draft_id}")
+async def edit(draft_id: UUID, body: Draft, request: Request, user: CurrentUser):
+    scope(user)
+    await validate_target(body, request, user)
+    query = request.app.state.supabase.table("notice_drafts").update(body.model_dump(mode="json"))
+    if not (await editable(query, draft_id, user).execute()).data:
+        raise HTTPException(409, "Draft unavailable or already transitioned")
+    return {"status": "draft"}
+
+
+@router.delete("/{draft_id}")
+async def delete(draft_id: UUID, request: Request, user: CurrentUser):
+    scope(user)
+    query = request.app.state.supabase.table("notice_drafts").delete()
+    if not (await editable(query, draft_id, user).execute()).data:
+        raise HTTPException(409, "Draft unavailable or already transitioned")
+    return {"status": "deleted"}
+
+
 @router.post("/wording")
 async def wording(body: Draft, user: CurrentUser, gateway: Gateway):
     scope(user)
     # Send only controlled metadata. The original notice stays inside the application.
     subjects = ", ".join(detect_topics(body.title + " " + body.body)) or "school update"
     language = {"en": "English", "ne": "Nepali", "roman": "Roman Nepali"}[
-        detect_language(body.body)
+        body.language if body.language != "auto" else detect_language(body.body)
     ]
     prompt = (
         f"Draft one short polite introductory sentence in {language} for a {subjects} notice "
@@ -106,7 +134,7 @@ async def wording(body: Draft, user: CurrentUser, gateway: Gateway):
 @router.post("/{draft_id}/{action}")
 async def transition(
     draft_id: UUID,
-    action: Literal["submit", "approve", "publish"],
+    action: Literal["submit", "approve", "reject", "publish"],
     request: Request,
     user: CurrentUser,
 ):
@@ -115,10 +143,13 @@ async def transition(
         raise HTTPException(403, "School admin review required")
     before, after = {
         "submit": ("draft", "review"),
+        "reject": ("review", "rejected"),
         "approve": ("review", "approved"),
         "publish": ("approved", "published"),
     }[action]
     changes = {"status": after}
+    if action == "reject":
+        changes.update(rejected_by=str(user.id), rejected_at=datetime.now(timezone.utc).isoformat())
     if action == "approve":
         changes["approved_by"] = str(user.id)
     query = (

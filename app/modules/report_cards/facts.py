@@ -35,6 +35,19 @@ def _average(marks: Iterable[SubjectMark]) -> Decimal | None:
     return sum((m.obtained for m in marks), Decimal(0)) * 100 / full
 
 
+def attendance_facts(attendance_statuses: Iterable[str]) -> dict | None:
+    statuses = [s for s in attendance_statuses if s != "excused"]
+    if statuses:
+        attended = sum(1 for s in statuses if s in ("present", "late"))
+        return {
+            "days_attended": attended,
+            "days_recorded": len(statuses),
+            "days_absent": sum(1 for s in statuses if s == "absent"),
+            "percent": _r(Decimal(attended) * 100 / len(statuses)),
+        }
+    return None
+
+
 def compute_facts(
     *,
     student_name: str,
@@ -98,18 +111,7 @@ def compute_facts(
     else:
         facts["previous"] = None
 
-    # ---- attendance: present + late count as attended; excused days are not counted ----
-    statuses = [s for s in attendance_statuses if s != "excused"]
-    if statuses:
-        attended = sum(1 for s in statuses if s in ("present", "late"))
-        facts["attendance"] = {
-            "days_attended": attended,
-            "days_recorded": len(statuses),
-            "days_absent": sum(1 for s in statuses if s == "absent"),
-            "percent": _r(Decimal(attended) * 100 / len(statuses)),
-        }
-    else:
-        facts["attendance"] = None
+    facts["attendance"] = attendance_facts(attendance_statuses)
 
     # ---- homework: submitted + late count as done ----
     hw = list(homework_statuses)

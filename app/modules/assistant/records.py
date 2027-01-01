@@ -10,6 +10,7 @@ from postgrest.exceptions import APIError
 
 from app.modules.assistant.language import asks_about_today, detect_language
 from app.modules.assistant.service import LABELS
+from app.modules.report_cards.facts import attendance_facts
 from app.modules.notifications.service import visible
 
 KATHMANDU = timezone(timedelta(hours=5, minutes=45))
@@ -76,15 +77,15 @@ async def cards_for(db, user, student, question, topics, language="auto"):
                 .order("date", desc=True)
                 .execute()
             ).data
-            present = sum(r["status"] == "present" for r in rows)
+            attendance = attendance_facts(r["status"] for r in rows)
             metrics = {
                 "Period": f"{start} – {end}",
                 "Marked days": len(rows),
-                "Present": present,
+                "Present": sum(r["status"] == "present" for r in rows),
+                "Late": sum(r["status"] == "late" for r in rows),
+                "Excused": sum(r["status"] == "excused" for r in rows),
                 "Absent": sum(r["status"] == "absent" for r in rows),
-                "Present / marked (%)": (
-                    round(100 * present / len(rows), 1) if rows else None
-                ),
+                "Attendance (%)": attendance["percent"] if attendance else None,
                 "Eligible days": None,
                 "Unmarked days": None,
             }
@@ -109,11 +110,13 @@ async def cards_for(db, user, student, question, topics, language="auto"):
                 for record in rows:
                     day = date.fromisoformat(record["date"])
                     week = str(day - timedelta(days=(day.weekday() + 1) % 7))
-                    counts = by_week.setdefault(week, [0, 0])
-                    counts[0] += record["status"] == "present"
-                    counts[1] += 1
-                for week, (present_days, marked) in sorted(by_week.items()):
-                    metrics["Week of " + week] = f"{present_days}/{marked} present"
+                    by_week.setdefault(week, []).append(record["status"])
+                for week, statuses in sorted(by_week.items()):
+                    weekly = attendance_facts(statuses)
+                    metrics["Week of " + week + " (%)"] = weekly["percent"] if weekly else None
+        elif topic == "results":
+            # Exam marks have no family release state. The localized summary explains access.
+            return {"type": topic, "title": heading, "metrics": {}, "rows": []}
         elif topic == "fees":
             invoices = await all_rows(
                 query("fee_invoices", "id,title,amount,due_date,status")

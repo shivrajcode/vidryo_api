@@ -12,7 +12,7 @@ from app.modules.assistant.schemas import AskIn
 from app.modules.assistant.service import students_for
 from app.modules.assistant.records import cards_for
 from app.modules.assistant.responses import summary as summarize_card
-from app.modules.assistant.language import detect_language, detect_topics
+from app.modules.assistant.language import asks_about_someone_else, detect_language, detect_topics
 
 router = APIRouter()
 router.include_router(notices)
@@ -57,7 +57,10 @@ async def published_notices(student_id: UUID, request: Request, user: CurrentUse
 @router.post("/ask")
 async def ask(body: AskIn, request: Request, user: CurrentUser, gateway: Gateway):
     db = request.app.state.supabase
-    student = await family_student(db, user, body.student_id)
+    linked = await students_for(db, user)
+    student = next((row for row in linked if row["id"] == str(body.student_id)), None)
+    if student is None:
+        raise HTTPException(403, "Student is not linked to your account")
     question = body.question
     topics = detect_topics(question)
     reformulate = "in nepali" in question.lower() or "नेपालीमा" in question
@@ -85,6 +88,13 @@ async def ask(body: AskIn, request: Request, user: CurrentUser, gateway: Gateway
         if body.language != "auto"
         else ("ne" if reformulate else detect_language(question))
     )
+    if any(asks_about_someone_else(q, student, linked) for q in (body.question, body.previous_question, question)):
+        message = {
+            "en": "For privacy, I can only show the selected student's records. Ask about your own records or select a linked child.",
+            "ne": "गोपनीयताका लागि छानिएको विद्यार्थीको विवरण मात्र हेर्न सकिन्छ। आफ्नो विवरण सोध्नुहोस् वा सम्बन्धित बच्चा छान्नुहोस्।",
+            "roman": "Gopaniyatako lagi chhanieko vidyarthiko bibaran matra herna milchha. Aafno bibaran sodhnuhos wa jodiyeko bachcha chhannuhos.",
+        }[lang]
+        return {"answer": message, "cards": [], "route": "privacy", "language": lang}
     route = "records"
     try:
         # External classification receives only school-domain cues, never free-form family text.

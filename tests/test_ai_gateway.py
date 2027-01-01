@@ -97,7 +97,7 @@ def make_user(role: str = "teacher", school_id: UUID | None = SCHOOL_A) -> User:
 def make_gateway(repo=None, llm=None, registry=None) -> tuple[AIGateway, FakeRepo, FakeLLM]:
     repo = repo or FakeRepo()
     llm = llm or FakeLLM()
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, ai_default_model=MODEL)
     return AIGateway(repo, llm, registry or ToolRegistry(), settings), repo, llm
 
 
@@ -241,12 +241,13 @@ async def test_success_logs_tokens_cost_and_latency():
     assert log.latency_ms is not None and r.cost_usd == expected
 
 
-async def test_unknown_model_price_logs_zero_cost_without_fk_error():
+async def test_unknown_model_price_blocks_provider_call():
     repo = FakeRepo()
     repo.prices = {}
-    gw, repo, _ = make_gateway(repo=repo)
-    r = await gw.run(make_user(), "chat", "hello AI")
-    assert r.cost_usd == Decimal("0") and repo.logs[-1].model_id is None
+    gw, repo, llm = make_gateway(repo=repo)
+    with pytest.raises(AIProviderError):
+        await gw.run(make_user(), "chat", "hello AI")
+    assert not llm.calls and repo.logs[-1].status is RequestStatus.ERROR
 
 
 async def test_log_failure_does_not_break_response():

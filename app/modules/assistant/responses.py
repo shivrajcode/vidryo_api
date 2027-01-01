@@ -4,6 +4,12 @@
 def summary(card, lang):
     index = ("en", "ne", "roman").index(lang)
     m, rows = card["metrics"], card["rows"]
+    if card["type"] == "results":
+        return (
+            "Exam marks are unavailable in the family assistant. Contact the school for released results.",
+            "सहायकमा परीक्षाको अंक उपलब्ध छैन। प्रकाशित नतिजाका लागि विद्यालयमा सम्पर्क गर्नुहोस्।",
+            "Sahayakma parikshako anka upalabdha chhaina. Prakashit natijaka lagi vidyalayama samparka garnuhos.",
+        )[index]
     if not rows:
         return (
             "No matching records.",

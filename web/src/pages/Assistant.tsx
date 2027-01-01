@@ -39,7 +39,7 @@ function RecordCard({ card }: { card: Card }) {
     Object.values(r).join(" ").toLowerCase().includes(search.toLowerCase()),
   );
   const columns = Object.keys(rows[0] ?? {});
-  const percentage = card.metrics["Present / marked (%)"];
+  const percentage = card.metrics["Attendance (%)"];
   return (
     <section className="family-record">
       <h4>{card.title}</h4>
@@ -55,7 +55,7 @@ function RecordCard({ card }: { card: Card }) {
       )}
       {typeof percentage === "number" && (
         <progress
-          aria-label="Present among marked days"
+          aria-label="Attendance percentage"
           value={percentage}
           max={100}
         />
@@ -68,7 +68,7 @@ function RecordCard({ card }: { card: Card }) {
           onChange={(e) => setSearch(e.target.value)}
         />
       )}
-      {!rows.length ? (
+      {card.type === "results" ? null : !rows.length ? (
         <p>{search ? "No matching notices." : "No matching school records."}</p>
       ) : card.type === "notices" ? (
         rows.map((r, i) => (

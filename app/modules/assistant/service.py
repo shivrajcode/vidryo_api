@@ -9,7 +9,7 @@ async def students_for(db, user):
     school = str(user.school_id)
     students = (
         db.table("students")
-        .select("id,full_name,class_id,classes(name,section,academic_year,school_id)")
+        .select("id,full_name,student_code,class_id,classes(name,section,academic_year,school_id)")
         .eq("school_id", school)
         .eq("is_active", True)
     )
@@ -34,6 +34,7 @@ LABELS = {
     "attendance": ("Attendance", "हाजिरी", "Hajiri"),
     "fees": ("Fee balances", "बाँकी शुल्क", "Baki shulka"),
     "homework": ("Homework", "गृहकार्य", "Grihakarya"),
+    "results": ("Exam results", "परीक्षाफल", "Parikshafal"),
     "exams": ("Exam schedule", "परीक्षा तालिका", "Pariksha talika"),
     "notices": ("Notices", "सूचना", "Suchana"),
 }
