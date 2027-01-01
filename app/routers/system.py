@@ -18,13 +18,16 @@ async def public_config(response: Response) -> dict:
     """Public values the frontend needs to log in. Never return the secret key here.
 
     Demo accounts (for the one-click login buttons) are included only when
-    APP_ENV=local. Only account emails and labels are public.
+    APP_ENV=local and DEMO_PASSWORD is set, so they can never leak to production.
     """
     response.headers["Cache-Control"] = "no-store"
     s = get_settings()
     body: dict = {"supabase_url": s.supabase_url, "supabase_publishable_key": s.supabase_publishable_key}
-    if s.is_local:
+    # Settings defaults to local, so require an explicit opt-in for demo credentials.
+    password = s.demo_password.get_secret_value() if s.demo_password else ""
+    if s.is_local and "app_env" in s.model_fields_set and password.strip():
         body["demo"] = {
+            "password": password,
             "accounts": [{"email": a.email, "label": a.label} for a in DEMO_ACCOUNTS],
         }
     return body

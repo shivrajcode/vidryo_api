@@ -61,6 +61,16 @@ async def ask(body: AskIn, request: Request, user: CurrentUser, gateway: Gateway
     student = next((row for row in linked if row["id"] == str(body.student_id)), None)
     if student is None:
         raise HTTPException(403, "Student is not linked to your account")
+
+    def reply(answer, cards, route, language):
+        name = student.get("full_name")
+        return {
+            "answer": f"{name}: {answer}" if name else answer,
+            "cards": cards,
+            "route": route,
+            "language": language,
+        }
+
     question = body.question
     topics = detect_topics(question)
     reformulate = "in nepali" in question.lower() or "नेपालीमा" in question
@@ -94,7 +104,7 @@ async def ask(body: AskIn, request: Request, user: CurrentUser, gateway: Gateway
             "ne": "गोपनीयताका लागि छानिएको विद्यार्थीको विवरण मात्र हेर्न सकिन्छ। आफ्नो विवरण सोध्नुहोस् वा सम्बन्धित बच्चा छान्नुहोस्।",
             "roman": "Gopaniyatako lagi chhanieko vidyarthiko bibaran matra herna milchha. Aafno bibaran sodhnuhos wa jodiyeko bachcha chhannuhos.",
         }[lang]
-        return {"answer": message, "cards": [], "route": "privacy", "language": lang}
+        return reply(message, [], "privacy", lang)
     route = "records"
     try:
         # External classification receives only school-domain cues, never free-form family text.
@@ -141,4 +151,4 @@ async def ask(body: AskIn, request: Request, user: CurrentUser, gateway: Gateway
             "हाजिरी, शुल्क, गृहकार्य, परीक्षा वा सूचनाबारे सोध्नुहोस्।",
             "Hajiri, shulka, homework, pariksha wa suchana bare sodhnuhos.",
         )[i]
-    return {"answer": summary, "cards": cards, "route": route, "language": lang}
+    return reply(summary, cards, route, lang)

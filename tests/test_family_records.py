@@ -245,6 +245,13 @@ async def test_notice_suggestion_keeps_personal_text_local():
     ("Was she absent yesterday?", "attendance"),
     ("शुल्क कति बाँकी छ?", "fees"),
     ("Hello", None),
+    ("bholi ko homework ke cha", "homework"),
+    ("भोलिको गृहकार्य के छ?", "homework"),
+    ("yo mahina ko hajiri", "attendance"),
+    ("शुल्कको विवरण", "fees"),
+    ("What is the fee for transport?", "fees"),
+    ("Notice for parents", "notices"),
+    ("Aarav attendance", "attendance"),
     ("Show cumulative attendance", "attendance"),
     ("Show monthly attendance for January", "attendance"),
     ("Could you kindly check my attendance?", "attendance"),
@@ -254,13 +261,14 @@ async def test_notice_suggestion_keeps_personal_text_local():
 async def test_normal_questions_with_multiple_linked_children(question, topic):
     sid = uuid4()
     linked = [
-        {"id": str(sid), "full_name": "Aarav Sharma"},
+        {"id": str(sid), "full_name": "Aarav Sharma", "class_id": "class-a"},
         {"id": str(uuid4()), "full_name": "Riya Sharma"},
     ]
     db, queries = database({
         "students": linked,
         "parent_students": [{"student_id": row["id"]} for row in linked],
         "attendance_records": [], "family_attendance_days": [], "fee_invoices": [],
+        "assignments": [], "subjects": [], "family_published_notices": [],
     })
     gateway = AsyncMock()
     gateway.run.return_value = Row(text=topic or "unknown")
@@ -269,10 +277,15 @@ async def test_normal_questions_with_multiple_linked_children(question, topic):
         Row(app=Row(state=Row(supabase=db))), user(), gateway,
     )
     assert reply["route"] != "privacy"
+    assert reply["answer"].startswith("Aarav Sharma: ")
     assert [card["type"] for card in reply["cards"]] == ([topic] if topic else [])
-    if topic:
+    if topic in ("fees", "attendance"):
         table = "attendance_records" if topic == "attendance" else "fee_invoices"
         queries[table].eq.assert_any_call("student_id", str(sid))
+    elif topic == "homework":
+        queries["assignments"].eq.assert_any_call("class_id", "class-a")
+    elif topic == "notices":
+        queries["family_published_notices"].in_.assert_called_with("audience", ["all", "parents"])
     else:
         assert "Try asking" in reply["answer"]
 
@@ -280,6 +293,8 @@ async def test_normal_questions_with_multiple_linked_children(question, topic):
 @pytest.mark.anyio
 @pytest.mark.parametrize("question,previous", [
     ("Show Sita Rai's attendance", ""),
+    ("Sita attendance", ""),
+    ("Show Sita attendance", ""),
     ("show fees for sita rai", ""),
     ("Was Sita present today?", ""),
     ("Sita Rai ko homework dekhau", ""),
@@ -304,6 +319,7 @@ async def test_identity_refusal_precedes_records_and_gateway(question, previous,
     reply = await ask(AskIn(student_id=sid, question=question, previous_question=previous,
                             previous_topic="attendance"), Row(app=Row(state=Row(supabase=db))),
                       user(role), gateway)
+    assert reply["answer"].startswith("Selected Child: ")
     assert reply["route"] == "privacy" and reply["cards"] == [] and reply["answer"]
     gateway.run.assert_not_awaited()
     assert all(call.args[0] in queries for call in db.table.call_args_list)

@@ -19,7 +19,7 @@ export interface Me {
 export interface PublicConfig {
   supabase_url: string;
   supabase_publishable_key: string;
-  demo?: { accounts: { email: string; label: string }[] };
+  demo?: { password: string; accounts: { email: string; label: string }[] };
 }
 
 export interface SchoolUsage {

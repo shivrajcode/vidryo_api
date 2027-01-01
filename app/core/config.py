@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:8000"
     log_level: str = "INFO"
     # Password shared by the demo accounts created by scripts/seed_demo.py.
-    # Used only by the seed script.
+    # Local demo buttons use this value to fill both login fields.
     demo_password: SecretStr | None = None
 
     @property

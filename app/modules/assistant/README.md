@@ -16,7 +16,7 @@ cd D:\Vidyro_Integration\vidryo_api\web
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173/login`. The role buttons fill an email. Enter its existing Supabase Auth password. Family access also requires the corresponding school profile and an active student or parent link. The local frontend obtains its Supabase project and publishable key from FastAPI. The backend reads its server key separately.
+Open `http://localhost:5173/login`. With `APP_ENV=local` and a nonblank `DEMO_PASSWORD`, the role buttons fill both login fields. Family access also requires the corresponding school profile and an active student or parent link. The local frontend obtains its Supabase project and publishable key from FastAPI. The backend reads its server key separately.
 
 ## Request workflow
 

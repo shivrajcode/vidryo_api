@@ -311,16 +311,18 @@ def _reference_pattern(value: str) -> str:
 # Free-form wording elsewhere (including greetings) is unrestricted.
 GENERIC_REFERENCES = frozenset("""
 i me my mine our us you your he him his she her hers they them their it its
-child children son daughter kid student school class teacher family
+child children son daughter kid student school class teacher family parents students teachers staff
+transport transportation bus tuition books uniform lunch hostel library sports canteen admission
 today yesterday tomorrow week month year term day this last next current
-what when how who where there that here please show check list tell give
+what when how who where there that here please show check list tell give can could would any
+explain display get view see find provide send calculate compare review cumulative recent
 a an the all any each every both first second third full entire previous earlier later
 january february march april may june july august september october november december
 sunday monday tuesday wednesday thursday friday saturday outstanding unpaid pending due
 math maths science english nepali social studies attendance homework fees exam
 monthly weekly daily recent latest upcoming available total remaining overdue personal detailed
-mero meri mera hamro chhora chhori bachcha bachha santan school aaja aja hijo
-मेरो मेरी हाम्रो छोरी छोरा बच्चा विद्यार्थी विद्यालय कक्षा आज हिजो महिना हप्ता
+mero meri mera hamro chhora chhori bachcha bachha santan school aaja aja hijo bholi mahina hapta saptaha din barsa barsha kaksha bidyalaya
+मेरो मेरी हाम्रो छोरी छोरा बच्चा विद्यार्थी विद्यालय स्कुल कक्षा आज हिजो भोलि महिना हप्ता साता दिन वर्ष
 """.split())
 
 
@@ -345,16 +347,18 @@ def asks_about_someone_else(text: str, me: dict, everyone: list[dict]) -> bool:
         return True
 
     for match in re.finditer(r"([a-z]+)(?:'s\b|\s+ko\b)|([\u0900-\u0963]+)को", lowered):
-        if (match[1] or match[2]) not in GENERIC_REFERENCES:
+        candidate = match[1] or match[2]
+        if candidate not in GENERIC_REFERENCES and not detect_topics(candidate):
             return True
 
     # Bare names before a record type need a stronger signal than an unfamiliar
     # adjective ("show cumulative attendance"). Preserve capitalization here.
     for match in re.finditer(
-        r"\b(?i:show|check|list)\s+([A-Z][a-z]+)(?:\s+[A-Z][a-z]+)?\s+"
+        r"(?:\b(?i:show|check|list)\s+|^\s*)([A-Z][a-z]+)(?:\s+[A-Z][a-z]+)?\s+"
         r"(?i:attendance|fees?|homework|marks|results)\b", text,
     ):
-        if match[1].casefold() not in own | GENERIC_REFERENCES:
+        candidate = match[1].casefold()
+        if candidate not in own and candidate not in GENERIC_REFERENCES and not detect_topics(candidate):
             return True
 
     # Examples: "fees for sita rai", "Was Sita absent?".
