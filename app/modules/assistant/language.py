@@ -208,6 +208,7 @@ SELF_TERMS = [
 ]
 
 OTHER_STUDENT_PHRASES = [
+    r"(?:other|another|second|third) child",
     r"other students?",
     r"another student",
     r"classmates?",
@@ -293,54 +294,76 @@ def asks_about_today(text: str) -> bool:
     return _contains(text.lower(), TODAY_WORDS)
 
 
-def asks_about_someone_else(text: str, me: dict, everyone: list[dict]) -> bool:
-    """Accept selected-student references and the supported record-question vocabulary.
+def _student_references(student: dict) -> set[str]:
+    name = (student.get("full_name") or "").strip()
+    first = name.split()[0] if name else ""
+    return {
+        unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
+        for value in (name, first, student.get("student_code")) if value
+    }
 
-    Unknown words may be names. Never resolve them through a school-wide roster.
-    """
+
+def _reference_pattern(value: str) -> str:
+    return rf"(?<![\w\u0900-\u0963]){re.escape(value)}(?=को|[^\w\u0900-\u0963]|$)"
+
+
+# Only interpret a word as a possible name in a person-specific position.
+# Free-form wording elsewhere (including greetings) is unrestricted.
+GENERIC_REFERENCES = frozenset("""
+i me my mine our us you your he him his she her hers they them their it its
+child children son daughter kid student school class teacher family
+today yesterday tomorrow week month year term day this last next current
+what when how who where there that here please show check list tell give
+a an the all any each every both first second third full entire previous earlier later
+january february march april may june july august september october november december
+sunday monday tuesday wednesday thursday friday saturday outstanding unpaid pending due
+math maths science english nepali social studies attendance homework fees exam
+monthly weekly daily recent latest upcoming available total remaining overdue personal detailed
+mero meri mera hamro chhora chhori bachcha bachha santan school aaja aja hijo
+मेरो मेरी हाम्रो छोरी छोरा बच्चा विद्यार्थी विद्यालय कक्षा आज हिजो महिना हप्ता
+""".split())
+
+
+def asks_about_someone_else(text: str, me: dict, everyone: list[dict]) -> bool:
+    """Check explicit identity cues using only the caller's linked students."""
     lowered = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
-    lowered = re.sub(r"\b(what|when|how|who)'s\b", r"\1 is", lowered)
     if _contains(lowered, OTHER_STUDENT_PHRASES):
         return True
+
+    own = _student_references(me)
     for row in everyone:
-        if row["id"] == me["id"]:
-            continue
-        for key in ("full_name", "student_code"):
-            value = row.get(key)
-            if value and re.search(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", lowered):
-                return True
-    for key in ("full_name", "student_code"):
-        value = me.get(key)
-        if value:
-            lowered = re.sub(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", " my ", lowered)
+        if row["id"] != me["id"] and any(
+            re.search(_reference_pattern(value), lowered)
+            for value in _student_references(row) - own
+        ):
+            return True
 
-    # A possessive identifies a person even when their name is also a school term.
-    if re.search(r"\b(?!my\b|child\b|son\b|daughter\b|kid\b|today\b|yesterday\b|school\b)\w+'s\b", lowered):
+    # Match full names before first names so a different surname stays visible.
+    for value in sorted(own, key=len, reverse=True):
+        lowered = re.sub(_reference_pattern(value), "my", lowered)
+    if re.search(r"\b(?:s\d{3,}|stu[-_]?\d+)\b", lowered):
         return True
-    # Strip complete recognized phrases, then validate every remaining word.
-    for pattern in TOPIC_PATTERNS.values():
-        lowered = pattern.sub(" ", lowered)
-    lowered = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", lowered)
-    return any(word not in RECORD_WORDS for word in re.findall(r"[\w\u0900-\u0963]+", lowered))
 
+    for match in re.finditer(r"([a-z]+)(?:'s\b|\s+ko\b)|([\u0900-\u0963]+)को", lowered):
+        if (match[1] or match[2]) not in GENERIC_REFERENCES:
+            return True
 
-RECORD_WORDS = frozenset("""
-a an the and or of to for from on in at by as about with plus is are am was were been
-be has have had do did does i me my mine our we child children son daughter kid s student
-what which when how much many any all show list tell give get got check please see view
-last this next today yesterday tomorrow week month day days school class term year exam
-monthly weekly latest upcoming overdue due remaining outstanding unpaid paid total
-start starts end scheduled first before after earlier personal that it explain nepali
-three marked late excused trend percentage percent rate history summary record records
-english math maths mathematics science social studies friday monday tuesday wednesday
-thursday saturday sunday register roll call bill invoice lesson task deadline paper
-announcement bulletin inbox message dues campus arrival missing payment reminder schedule
-classwork classroom hw home work posted been on time before office say
-mero mera meri hamro malai ma maile bachcha bachha chhora chhori santan ko ka ki le lai
-kati cha chha chaina kasto kahile baki baaki bhayo bhaye aaja aja bholi hijo gareko garnu
-parne dekhau dekhaunus bhana bhannus kun chu chhu thiyo ra ma gayo gayena gako mahina din
-hajir aayo payo parikshama chhorako chhoriko chhoraka chhorika hajiri dekhaunuhos
-मेरो मेरी मेरा हाम्रो म मलाई बच्चा छोरा छोरी सन्तान विद्यार्थी को का की ले लाई
-परीक्षामा पायो पाइयो आयो कस्तो मेरो छोराको छोरीको बच्चाको विद्यार्थीको आज भोलि हिजो यो गत महिना हप्ता दिन कति छ छन् कहिले देखाऊ देखाउनुहोस्
-बुझाउने तिरेको विवरण सुरु हुन्छ र दुवै कक्षाको मा री ी
-""".split())
+    # Bare names before a record type need a stronger signal than an unfamiliar
+    # adjective ("show cumulative attendance"). Preserve capitalization here.
+    for match in re.finditer(
+        r"\b(?i:show|check|list)\s+([A-Z][a-z]+)(?:\s+[A-Z][a-z]+)?\s+"
+        r"(?i:attendance|fees?|homework|marks|results)\b", text,
+    ):
+        if match[1].casefold() not in own | GENERIC_REFERENCES:
+            return True
+
+    # Examples: "fees for sita rai", "Was Sita absent?".
+    for match in re.finditer(
+        r"\b(?:for|of|about|student named)\s+([a-z]+)\b(?=\s+[a-z]+\b|[?.!]*$)"
+        r"|\b(?:was|is|did|has)\s+([a-z]+)\s+(?=present|absent|late|attend|pay|submit)",
+        lowered,
+    ):
+        candidate = match[1] or match[2]
+        if candidate not in GENERIC_REFERENCES and not detect_topics(candidate):
+            return True
+    return False

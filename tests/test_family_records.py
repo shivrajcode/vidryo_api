@@ -239,6 +239,45 @@ async def test_notice_suggestion_keeps_personal_text_local():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("question,topic", [
+    ("Aarav's attendance", "attendance"),
+    ("Can you show my fees?", "fees"),
+    ("Was she absent yesterday?", "attendance"),
+    ("शुल्क कति बाँकी छ?", "fees"),
+    ("Hello", None),
+    ("Show cumulative attendance", "attendance"),
+    ("Show monthly attendance for January", "attendance"),
+    ("Could you kindly check my attendance?", "attendance"),
+    ("Aarav ko hajiri", "attendance"),
+    ("Show Aarav Sharma’s attendance", "attendance"),
+])
+async def test_normal_questions_with_multiple_linked_children(question, topic):
+    sid = uuid4()
+    linked = [
+        {"id": str(sid), "full_name": "Aarav Sharma"},
+        {"id": str(uuid4()), "full_name": "Riya Sharma"},
+    ]
+    db, queries = database({
+        "students": linked,
+        "parent_students": [{"student_id": row["id"]} for row in linked],
+        "attendance_records": [], "family_attendance_days": [], "fee_invoices": [],
+    })
+    gateway = AsyncMock()
+    gateway.run.return_value = Row(text=topic or "unknown")
+    reply = await ask(
+        AskIn(student_id=sid, question=question),
+        Row(app=Row(state=Row(supabase=db))), user(), gateway,
+    )
+    assert reply["route"] != "privacy"
+    assert [card["type"] for card in reply["cards"]] == ([topic] if topic else [])
+    if topic:
+        table = "attendance_records" if topic == "attendance" else "fee_invoices"
+        queries[table].eq.assert_any_call("student_id", str(sid))
+    else:
+        assert "Try asking" in reply["answer"]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("question,previous", [
     ("Show Sita Rai's attendance", ""),
     ("show fees for sita rai", ""),
@@ -247,6 +286,9 @@ async def test_notice_suggestion_keeps_personal_text_local():
     ("सीता राईको नतिजा देखाउनुहोस्", ""),
     ("Explain this in Nepali", "Show Sita Rai's marks"),
     ("Show Second Child’s attendance", ""),
+    ("Show Sita’s fees", ""),
+    ("Show Sita Rai attendance", ""),
+    ("Show S1234 homework", ""),
 ])
 @pytest.mark.parametrize("role", ["parent", "student"])
 async def test_identity_refusal_precedes_records_and_gateway(question, previous, role):
