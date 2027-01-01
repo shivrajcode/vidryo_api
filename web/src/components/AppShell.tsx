@@ -67,7 +67,7 @@ export function AppShell() {
                     onFocus={() => preloadPage(n.id)}
                   >
                     <Icon name={n.icon} />
-                    <span>{n.label}</span>
+                    <span>{me.role === "super_admin" ? n.superLabel ?? n.label : n.label}</span>
                   </NavLink>
                 ))
               : [0, 1, 2].map((i) => <span key={i} className="nav-link nav-skeleton" />)}

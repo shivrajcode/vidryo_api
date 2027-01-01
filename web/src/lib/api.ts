@@ -1,7 +1,7 @@
 // Talks to the FastAPI backend. Login uses Supabase Auth in the browser
 // (publishable key only); every data request goes to FastAPI with the user's token.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Me, PublicConfig } from "./types";
+import type { Me, PublicConfig, SchoolChoice } from "./types";
 
 const ME_KEY = "vidyro.me";
 
@@ -50,6 +50,13 @@ export function getConfig(): Promise<PublicConfig> {
       });
   }
   return configPromise;
+}
+
+// Used before sign-in, so it goes without a token.
+export async function findSchools(q: string, signal?: AbortSignal): Promise<SchoolChoice[]> {
+  const res = await fetch(`/api/schools?q=${encodeURIComponent(q)}`, { signal });
+  if (!res.ok) throw new Error(`Could not search schools (${res.status})`);
+  return res.json() as Promise<SchoolChoice[]>;
 }
 
 // supabase-js is loaded only when a page needs auth, so the landing page stays light.

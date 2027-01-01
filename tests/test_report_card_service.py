@@ -102,6 +102,15 @@ def svc(repo=None, gw=None):
 
 # ---------------------------------------------------------------- access
 
+async def test_super_admin_cannot_use_report_cards():
+    s, repo = svc()
+    boss = user("super_admin", school=None)
+    for call in (s.list_classes(boss), s.list_comments(boss, repo.cls.id, repo.exam2.id)):
+        with pytest.raises(HTTPException) as e:
+            await call
+        assert e.value.status_code == 403
+
+
 async def test_parent_cannot_use_report_cards():
     s, repo = svc()
     with pytest.raises(HTTPException) as e:

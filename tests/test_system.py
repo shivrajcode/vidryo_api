@@ -92,3 +92,30 @@ def test_spa_fallback_cannot_read_files_outside_dist():
         for path in ("/..%2F..%2F.env", "/%2e%2e/%2e%2e/.env", "/../app/main.py"):
             r = client.get(path)
             assert "SUPABASE" not in r.text and "create_app" not in r.text, path
+
+
+def test_school_search_is_public_small_and_safe(monkeypatch):
+    from types import SimpleNamespace
+    from app.routers import system
+
+    asked = []
+
+    class Query:
+        def select(self, columns): asked.append(columns); return self
+        def eq(self, *args): asked.append(args); return self
+        def or_(self, text): asked.append(text); return self
+        def order(self, _): return self
+        def limit(self, n): asked.append(n); return self
+        async def execute(self):
+            return SimpleNamespace(data=[{"id": "1", "name": "Shree Demo", "code": "D", "address": None}])
+
+    monkeypatch.setattr(system, "get_supabase", lambda: SimpleNamespace(table=lambda _: Query()))
+    client = TestClient(app)
+    assert client.get("/api/schools").status_code == 422  # no way to ask for every school
+    assert client.get("/api/schools?q=a").status_code == 422
+    assert client.get("/api/schools", params={"q": "%%"}).json() == []
+    assert not asked
+    body = client.get("/api/schools", params={"q": 'Shree%",is_active.eq.false,"'}).json()
+    assert body == [{"id": "1", "name": "Shree Demo", "code": "D", "address": None}]
+    assert asked == ["id, name, code, address", ("is_active", True),
+                     'name.ilike."%Shree ,is active.eq.false,%",code.ilike."%Shree ,is active.eq.false,%"', 8]

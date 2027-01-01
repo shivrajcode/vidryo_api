@@ -11,8 +11,7 @@ Workflow (status column):
 Access:
     teacher       only classes they teach (class teacher or subject teacher)
     school_admin  any class in their school
-    super_admin   any class
-    others        no access
+    others        no access (super_admin runs the platform, not a school)
 """
 
 from __future__ import annotations
@@ -46,7 +45,7 @@ from app.modules.report_cards.tools import TOOL_KEY
 
 logger = logging.getLogger("vidyro.report_cards")
 
-ALLOWED_ROLES = {"teacher", "school_admin", "super_admin"}
+ALLOWED_ROLES = {"teacher", "school_admin"}
 EDITABLE = {"draft", "rejected"}
 LOCKED = {"approved", "printed", "sent"}
 DEFAULT_WINDOW_DAYS = 120  # attendance/homework window when there is no earlier exam
@@ -62,13 +61,13 @@ class ReportCardService:
 
     def _require_role(self, user: User) -> None:
         if user.role not in ALLOWED_ROLES:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only teachers and admins can manage report cards")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only teachers and school admins can manage report cards")
 
     async def _class_for(self, user: User, class_id: UUID) -> ClassInfo:
         self._require_role(user)
         cls = await self._repo.get_class(class_id)
         # another school's class is reported as "not found" so ids cannot be probed
-        if cls is None or (user.role != "super_admin" and cls.school_id != user.school_id):
+        if cls is None or cls.school_id != user.school_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Class not found")
         if user.role == "teacher" and user.id not in await self._repo.class_teacher_profile_ids(class_id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You do not teach this class")
@@ -83,7 +82,7 @@ class ReportCardService:
     async def _comment_for(self, user: User, comment_id: UUID) -> tuple[dict, ClassInfo]:
         self._require_role(user)
         row = await self._repo.get_comment(comment_id)
-        if row is None or (user.role != "super_admin" and row["school_id"] != str(user.school_id)):
+        if row is None or row["school_id"] != str(user.school_id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Comment not found")
         class_id = await self._repo.student_class_id(UUID(row["student_id"]))
         if class_id is None:
@@ -97,7 +96,7 @@ class ReportCardService:
         if user.role == "teacher":
             classes = await self._repo.classes_for_teacher(user.id)
         else:
-            classes = await self._repo.classes_for_school(None if user.role == "super_admin" else user.school_id)
+            classes = await self._repo.classes_for_school(user.school_id)
         return [ClassOut(id=c.id, label=c.label, academic_year=c.academic_year) for c in classes]
 
     async def list_exams(self, user: User, class_id: UUID) -> list[ExamOut]:

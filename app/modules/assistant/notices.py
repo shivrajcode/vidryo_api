@@ -10,6 +10,7 @@ from app.modules.ai_layer.errors import AIProviderError, LimitExceeded
 
 from app.modules.assistant.schemas import Draft
 from app.modules.assistant.language import detect_language, detect_topics
+from app.modules.notifications import events
 
 router = APIRouter(prefix="/notices")
 
@@ -59,6 +60,8 @@ async def list_drafts(request: Request, user: CurrentUser):
 async def validate_target(body: Draft, request: Request, user: CurrentUser):
     if body.expires_at and body.expires_at <= datetime.now(timezone.utc):
         raise HTTPException(422, "Choose a future expiry time.")
+    if user.role == "teacher" and not body.class_id:
+        raise HTTPException(422, "Choose one of your classes. Only a school admin can send to the whole school.")
     if body.class_id and not any(
         row["id"] == str(body.class_id) for row in await target_classes(request, user)
     ):
@@ -160,7 +163,16 @@ async def transition(
         .eq("status", before)
     )
     if user.role == "teacher":
-        query = query.eq("created_by", str(user.id))
-    if not (await query.execute()).data:
+        # Older drafts may still target the whole school; a class must be chosen first.
+        query = query.eq("created_by", str(user.id)).not_.is_("class_id", "null")
+    rows = (await query.execute()).data
+    if not rows:
+        if user.role == "teacher":
+            raise HTTPException(409, "Edit the notice and choose a class first, or it was already sent.")
         raise HTTPException(409, "Notice unavailable or already transitioned")
+    if action == "submit":
+        await events.notice_submitted(request.app.state.supabase, school, rows[0])
+    if action == "publish":
+        notified = await events.notice_published(request.app.state.supabase, school, rows[0])
+        return {"status": after, "notified": notified}
     return {"status": after}

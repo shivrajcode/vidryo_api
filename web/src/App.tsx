@@ -5,14 +5,13 @@ import { PageLoader } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { navById } from "./lib/nav";
 import Landing from "./pages/Landing";
-import { Assistant, CostMeter, Dashboard, FinanceHr, Notifications, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { Assistant, Attendance, CostMeter, Dashboard, FinanceHr, ForgotPassword, Login, Monitoring, Notifications, Playground, ReportCards, ReportCardsPrint, ResetPassword, Signup, Users } from "./pages/lazy";
 
-const Login = lazy(() => import("./pages/Login"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const roles = (id: string) => navById(id)!.roles;
 
-// Auth (and supabase-js) only load for /login and /app, never for the landing page.
+// Auth (and supabase-js) only load for /login, /signup and /app, never for the landing page.
 function WithAuth() {
   return (
     <AuthProvider>
@@ -29,8 +28,12 @@ export default function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route index element={<Landing />} />
+          {/* Outside WithAuth: a reset link must not sign people in or out by itself. */}
+          <Route path="forgot-password" element={<ForgotPassword />} />
+          <Route path="reset-password" element={<ResetPassword />} />
           <Route element={<WithAuth />}>
             <Route path="login" element={<Login />} />
+            <Route path="signup" element={<Signup />} />
             <Route path="app" element={<AppShell />}>
               <Route index element={<Dashboard />} />
               <Route path="assistant" element={<RequireRole roles={roles("assistant")}><Assistant /></RequireRole>} />
@@ -38,6 +41,9 @@ export default function App() {
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />
+              <Route path="attendance" element={<RequireRole roles={roles("attendance")}><Attendance /></RequireRole>} />
+              <Route path="monitoring" element={<RequireRole roles={roles("monitoring")}><Monitoring /></RequireRole>} />
+              <Route path="users" element={<RequireRole roles={roles("users")}><Users /></RequireRole>} />
               <Route path="finance-hr" element={<RequireRole roles={roles("finance-hr")}><FinanceHr /></RequireRole>} />
             </Route>
             {/* Printable sheets: no app shell around them. */}

@@ -258,9 +258,27 @@
   border-top: 1px solid #dae2ef;
   padding-top: 12px;
 }
+.family-editor article:first-of-type {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.family-editor article button {
+  margin: 4px 8px 0 0;
+}
+.family-editor [role="status"]:empty {
+  margin: 0;
+}
 .family-editor details {
   padding: 10px 0;
 }
 .family-record dd {
   overflow-wrap: anywhere;
+}
+.notice-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
 }

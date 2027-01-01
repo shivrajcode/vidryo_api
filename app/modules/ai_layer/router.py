@@ -6,7 +6,7 @@ Gateway
 Cost meter (super_admin: all schools; school_admin: own school, read-only)
     GET  /api/ai/usage               usage + limits per school for a month
     GET  /api/ai/usage/tools         usage per tool
-    GET  /api/ai/requests            latest logged requests (masked text only)
+    GET  /api/ai/requests            latest logged requests (masked text, hidden from super_admin)
     PUT  /api/ai/limits/{school_id}  change a school's limits (super_admin)
 """
 
@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.auth import CurrentUser, User, require_roles
 from app.modules.ai_layer import tools as _tools  # noqa: F401  (registers tool specs)
 from app.modules.ai_layer.cost_meter import (
+    SUPER_ADMIN,
     LimitsIn,
     MonthParam,
     RequestRow,
@@ -87,7 +88,13 @@ async def recent_requests(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[RequestRow]:
     scope = scope_school(user, school_id)
-    return [RequestRow(**r) for r in await repo.recent_requests(scope, limit)]
+    rows = [RequestRow(**r) for r in await repo.recent_requests(scope, limit)]
+    if user.role == SUPER_ADMIN:
+        # The platform admin sees usage, not what a school wrote about its students.
+        for row in rows:
+            if row.school_id is not None:
+                row.request_summary = None
+    return rows
 
 
 @router.put("/limits/{school_id}", status_code=status.HTTP_204_NO_CONTENT)

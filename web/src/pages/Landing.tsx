@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { preloadPage } from "./lazy";
 import { Icon } from "../components/Icon";
 import { cachedMe } from "../lib/api";
 import { AUDIENCES, CONTACT_EMAIL, FAQS, FEATURES, PLANS, STEPS } from "./landing-content";
@@ -220,7 +221,7 @@ export default function Landing() {
             <a href="#faq">FAQ</a>
           </nav>
           <div className="l-actions">
-            {!signedIn && <Link to="/login" className="l-signin">Sign in</Link>}
+            {!signedIn && <Link to="/login" className="l-signin" onMouseEnter={() => preloadPage("login")} onFocus={() => preloadPage("login")}>Sign in</Link>}
             <Link to={appCta.to} className="btn">{appCta.label}</Link>
             <button className="icon-btn l-menu" onClick={() => setMenu((m) => !m)} aria-label="Menu" aria-expanded={menu}>
               <Icon name={menu ? "close" : "menu"} />
@@ -420,6 +421,7 @@ export default function Landing() {
             <a href="#pricing">Pricing</a>
             <a href="#faq">FAQ</a>
             <Link to="/login">Sign in</Link>
+            <Link to="/signup">Create account</Link>
           </nav>
           <span className="muted small">© {new Date().getFullYear()} Vidyro. Made in Nepal.</span>
         </div>

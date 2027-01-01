@@ -16,10 +16,17 @@ export interface Me {
   preferred_language: string;
 }
 
+export interface SchoolChoice {
+  id: string;
+  name: string;
+  code: string;
+  address: string | null;
+}
+
 export interface PublicConfig {
   supabase_url: string;
   supabase_publishable_key: string;
-  demo?: { password: string; accounts: { email: string; label: string }[] };
+  demo?: { password: string; accounts: { email: string; label: string; role: Role; school_code: string | null }[] };
 }
 
 export interface SchoolUsage {
@@ -151,4 +158,39 @@ export interface PrintOut {
     comment: string;
     facts: Facts;
   }[];
+}
+
+export type AttendanceStatus = "present" | "absent" | "late" | "excused";
+
+export interface AttendanceToday {
+  date: string;
+  is_holiday: boolean;
+  classes: { id: string; label: string; academic_year: string; students: number; marked: number; present: number; absent: number }[];
+}
+
+export interface SchoolCounts {
+  id: string;
+  name: string;
+  code: string;
+  is_active: boolean;
+  joined: string;
+  students: number;
+  classes: number;
+  staff: number;
+  logins: number;
+}
+
+export interface ChildSummary {
+  student_id: string;
+  full_name: string;
+  class_label: string | null;
+  attendance_percent: number | null;
+  days_absent: number;
+  days_marked: number;
+  fees_outstanding: string | null;
+  fees_next_due: string | null;
+  homework: { title: string; subject: string | null; due: string }[];
+  homework_due: number;
+  next_exam: string | null;
+  next_exam_date: string | null;
 }

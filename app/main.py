@@ -13,11 +13,14 @@ from app.modules.ai_layer.dependencies import build_gateway
 from app.modules.ai_layer.errors import GatewayError
 from app.modules.ai_layer.router import router as ai_layer_router
 from app.modules.assistant.router import router as assistant_router
+from app.modules.attendance.router import router as attendance_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.finance_hr.router import router as finance_hr_router
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.operations.router import router as operations_router
 from app.modules.report_cards.router import router as report_cards_router
+from app.modules.users.router import router as users_router
 from app.routers.system import router as system_router
 
 # React app (web/), built with `npm run build` into web/dist.
@@ -75,6 +78,9 @@ def create_app() -> FastAPI:
     app.include_router(operations_router, prefix="/api/operations", tags=["Operations (Anuj)"])
     app.include_router(finance_hr_router, prefix="/api/finance-hr", tags=["Finance & HR (Rojesh)"])
     app.include_router(monitoring_router, prefix="/api/monitoring", tags=["Monitoring (Raj Krishna)"])
+    app.include_router(attendance_router, prefix="/api/attendance", tags=["Attendance (Shivraj)"])
+    app.include_router(dashboard_router, prefix="/api/dashboard", tags=["Dashboard (Shivraj)"])
+    app.include_router(users_router, prefix="/api/users", tags=["Users (Shivraj)"])
 
     mount_frontend(app)
     return app
