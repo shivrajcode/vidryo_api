@@ -60,9 +60,9 @@ export const FEATURES: { icon: IconName; title: string; text: string; status: "l
     text: "Names, IDs and phone numbers are replaced with placeholders before anything leaves your school, then restored in the answer." },
   { icon: "gauge", title: "AI cost meter", status: "live",
     text: "Live usage and cost against each school's limit, with alerts at your threshold and an optional hard block." },
-  { icon: "chat", title: "Parent & student assistant", status: "soon",
+  { icon: "chat", title: "Parent & student assistant", status: "live",
     text: "Answers about attendance, homework, fees and notices in English and Nepali, any time of day." },
-  { icon: "wallet", title: "Finance & HR drafts", status: "soon",
+  { icon: "wallet", title: "Finance & HR drafts", status: "live",
     text: "Fee reminders, payment vouchers, bank matching, payroll checks and leave cover, all waiting for approval." },
 ];
 
@@ -100,8 +100,8 @@ export const PLANS: Plan[] = [
     tagline: "Everything a growing school needs",
     monthly: 12999,
     students: "Up to 1,500 students",
-    features: ["Everything in Starter", "Parent & student assistant (coming soon)",
-      "Transport, reception and library tools (coming soon)", "Finance & HR drafts (coming soon)",
+    features: ["Everything in Starter", "Parent & student assistant",
+      "Transport, reception and library tools (coming soon)", "Finance & HR drafts",
       "Priority support and onboarding"],
     cta: "Choose School",
     featured: true,

@@ -20,7 +20,7 @@
 .l-nav { position: sticky; top: 0; z-index: 30; transition: background .2s, box-shadow .2s, backdrop-filter .2s; }
 .l-nav.scrolled { background: rgba(255, 255, 255, .86); backdrop-filter: blur(10px); box-shadow: 0 1px 0 rgba(15, 23, 42, .06); }
 .l-nav-inner { display: flex; align-items: center; gap: 24px; height: 68px; }
-.l-nav .brand { color: var(--ink); }
+.l-nav .brand { color: var(--ink); padding: 0; }
 .l-nav .brand-text small { color: var(--muted); }
 .l-links { display: flex; gap: 22px; margin-left: 12px; }
 .l-links a { color: var(--ink-2); font-size: 14px; font-weight: 500; }
@@ -31,10 +31,11 @@
 
 /* ------------------------------------------------------------------ hero */
 .hero-l { position: relative; padding: 56px 0 88px; overflow: hidden; }
-.blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .5; pointer-events: none; animation: drift 18s ease-in-out infinite; }
-.b1 { width: 520px; height: 520px; background: #c7d5ff; top: -160px; right: -120px; }
-.b2 { width: 420px; height: 420px; background: #e6dcff; bottom: -200px; left: -140px; animation-delay: -6s; }
-.b3 { width: 260px; height: 260px; background: #d4f5e6; top: 40%; left: 45%; animation-delay: -12s; opacity: .45; }
+/* soft gradients, not blur filters: same look, far cheaper to animate */
+.blob { position: absolute; border-radius: 50%; opacity: .6; will-change: transform; pointer-events: none; animation: drift 18s ease-in-out infinite; }
+.b1 { width: 680px; height: 680px; background: radial-gradient(closest-side, #c7d5ff, transparent); top: -240px; right: -200px; }
+.b2 { width: 580px; height: 580px; background: radial-gradient(closest-side, #e6dcff, transparent); bottom: -280px; left: -220px; animation-delay: -6s; }
+.b3 { width: 400px; height: 400px; background: radial-gradient(closest-side, #d4f5e6, transparent); top: 40%; left: 45%; animation-delay: -12s; opacity: .45; }
 @keyframes drift { 33% { transform: translate(40px, -30px) scale(1.05); } 66% { transform: translate(-30px, 20px) scale(.97); } }
 
 .hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }

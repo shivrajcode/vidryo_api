@@ -73,10 +73,14 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def require_roles(*roles: str):
-    """Dependency: allow only the given roles (super_admin always allowed)."""
+    """Dependency: allow only the given roles.
+
+    super_admin runs the platform, not a school, so it is not let in by default:
+    name it only on routes that show no student, parent or staff records.
+    """
 
     async def checker(user: CurrentUser) -> User:
-        if user.role != "super_admin" and user.role not in roles:
+        if user.role not in roles:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role cannot use this")
         return user
 

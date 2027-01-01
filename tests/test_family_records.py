@@ -381,11 +381,13 @@ async def test_draft_mutations_are_conditional(role, action):
     from app.modules.assistant import notices
 
     u, draft_id = user(role), uuid4()
-    db, q = database({"notice_drafts": [{"id": str(draft_id)}]})
+    class_id = uuid4()
+    db, q = database({"notice_drafts": [{"id": str(draft_id)}],
+                      "staff_members": [{"id": "t"}], "classes": [{"id": str(class_id)}]})
     req = Row(app=Row(state=Row(supabase=db)))
     async def mutate():
         if action == "edit":
-            return await notices.edit(draft_id, notices.Draft(title="Title", body="Body"), req, u)
+            return await notices.edit(draft_id, notices.Draft(title="Title", body="Body", class_id=class_id), req, u)
         return await notices.delete(draft_id, req, u)
     await mutate()
     query = q["notice_drafts"]

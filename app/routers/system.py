@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
+from pydantic import BaseModel
 
 from app.core.auth import CurrentUser
 from app.core.config import get_settings
@@ -28,9 +31,37 @@ async def public_config(response: Response) -> dict:
     if s.is_local and "app_env" in s.model_fields_set and password.strip():
         body["demo"] = {
             "password": password,
-            "accounts": [{"email": a.email, "label": a.label} for a in DEMO_ACCOUNTS],
+            "accounts": [
+                {"email": a.email, "label": a.label, "role": a.role, "school_code": a.school} for a in DEMO_ACCOUNTS
+            ],
         }
     return body
+
+
+class SchoolChoice(BaseModel):
+    id: str
+    name: str
+    code: str
+    address: str | None
+
+
+@router.get("/schools")
+async def find_schools(q: Annotated[str, Query(min_length=2, max_length=80)]) -> list[SchoolChoice]:
+    """School search for the sign-in form, so it works without a login.
+
+    Returns a few active schools by name or code, never the whole list or any
+    counts. Choosing a school gives no access: that always comes from the profile.
+    """
+    # These characters have a meaning in the filter; none of them belong in a school name.
+    words = "".join(" " if c in '"\\%_*' else c for c in q).split()
+    text = " ".join(words)
+    if len(text) < 2:
+        return []
+    rows = (
+        await get_supabase().table("schools").select("id, name, code, address").eq("is_active", True)
+        .or_(f'name.ilike."%{text}%",code.ilike."%{text}%"').order("name").limit(8).execute()
+    ).data
+    return [SchoolChoice(**r) for r in rows or []]
 
 
 @router.get("/me")
