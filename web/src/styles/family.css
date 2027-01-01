@@ -1,0 +1,266 @@
+.family {
+  max-width: 1100px;
+  margin-inline: auto;
+  display: grid;
+  gap: 16px;
+  color: #192840;
+}
+.family-heading h2 {
+  margin: 4px 0;
+  font-size: clamp(1.65rem, 3vw, 2.4rem);
+  letter-spacing: -0.035em;
+}
+.family small,
+.family-heading p,
+.family-record dt {
+  color: #52647a;
+}
+.family p {
+  margin: 6px 0;
+}
+.family-context,
+.family-chat,
+.family-record,
+.family-inbox {
+  background: white;
+  border: 1px solid #d8e1ec;
+  border-radius: 14px;
+}
+.family-context,
+.family-chat header,
+.family-chat footer,
+.family-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.family-context {
+  padding: 14px 18px;
+}
+.family-context svg,
+.family-features svg,
+.family-welcome svg {
+  color: #455ac6;
+}
+.family-context small,
+.family-user small {
+  display: block;
+}
+.family-context select {
+  margin-left: auto;
+}
+.family-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+.family-features button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 14px;
+  background: white;
+  color: #283d60;
+  border: 1px solid #cfdbea;
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.family button:hover:enabled {
+  border-color: #6078c8;
+}
+.family button:focus-visible,
+.family summary:focus-visible {
+  outline: 3px solid #4561bf;
+  outline-offset: 2px;
+}
+.family-chat {
+  overflow: hidden;
+  box-shadow: 0 4px 18px #19284009;
+}
+.family-chat header,
+.family-chat form,
+.family-inbox {
+  padding: 18px;
+}
+.family-chat header,
+.family-chat footer {
+  justify-content: space-between;
+}
+.family-chat h3,
+.family-record h4,
+.family-inbox h3 {
+  margin: 0;
+}
+.family-history {
+  max-height: 55vh;
+  min-height: 190px;
+  overflow: auto;
+  background: #f6f8fd;
+  padding: 18px;
+  border-block: 1px solid #dce4ef;
+}
+.family-welcome {
+  padding: 18px 0;
+}
+.family-welcome .chip {
+  margin-top: 8px;
+}
+.family-user {
+  background: #344d9c;
+  color: white;
+  padding: 10px 15px;
+  border-radius: 14px 14px 2px 14px;
+  margin: 8px 0 10px auto;
+  max-width: 80%;
+  width: fit-content;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.family-user small {
+  color: #e2e8ff;
+}
+.family-answer {
+  padding: 14px;
+  background: white;
+  border-radius: 2px 14px 14px;
+  border: 1px solid #d8e1ec;
+  overflow-wrap: anywhere;
+}
+.family-record {
+  margin: 10px 0;
+  padding: 12px;
+}
+.family-record dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.family-record dt {
+  font-size: 0.8rem;
+}
+.family-record dd {
+  margin: 3px 0;
+  font-weight: 650;
+}
+.family-record progress {
+  width: 100%;
+  accent-color: #455ac6;
+}
+.family summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.family-table {
+  overflow: auto;
+}
+.family-table table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.family th,
+.family td {
+  padding: 6px;
+  border-bottom: 1px solid #e1e6ee;
+}
+.family-chat textarea,
+.family select,
+.family-record input {
+  background: white;
+  color: inherit;
+  border: 1px solid #bcc9db;
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+}
+.family-chat textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+  resize: vertical;
+}
+.family-inbox article {
+  padding: 14px 0;
+  border-bottom: 1px solid #d8e1ec;
+}
+.family-inbox article:last-child {
+  border: 0;
+}
+.family-inbox h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.family-inbox article[data-unread="true"] h3 {
+  color: #3048a0;
+}
+.family-chat:has(.family-history:empty) {
+  min-height: 0;
+}
+@media (max-width: 550px) {
+  .family-context select {
+    margin: 0;
+    max-width: 100%;
+  }
+  .family-features {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .family-features button {
+    flex-direction: column;
+    font-size: 0.86rem;
+  }
+  .family-chat header,
+  .family-chat form,
+  .family-history,
+  .family-inbox {
+    padding: 12px;
+  }
+  .family-record dl {
+    grid-template-columns: 1fr 1fr;
+  }
+  .family {
+    min-width: 0;
+  }
+  .family-chat,
+  .family-record {
+    min-width: 0;
+  }
+}
+
+.family-editor label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.family-editor input,
+.family-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid #bcc9db;
+  border-radius: 8px;
+  font: inherit;
+}
+.family-editor textarea {
+  min-height: 100px;
+}
+.family-editor form {
+  max-width: 760px;
+}
+.family-editor form p,
+.family-editor article {
+  margin: 12px 0;
+}
+.family-editor article {
+  border-top: 1px solid #dae2ef;
+  padding-top: 12px;
+}
+.family-editor details {
+  padding: 10px 0;
+}
+.family-record dd {
+  overflow-wrap: anywhere;
+}

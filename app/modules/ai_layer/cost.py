@@ -10,9 +10,7 @@ _PER_MILLION = Decimal(1_000_000)
 _QUANT = Decimal("0.000001")  # matches numeric(12,6) in ai_requests.cost_usd
 
 
-def compute_cost(price: ModelPrice | None, input_tokens: int, output_tokens: int) -> Decimal:
-    if price is None:
-        return Decimal("0")
+def compute_cost(price: ModelPrice, input_tokens: int, output_tokens: int) -> Decimal:
     cost = (
         Decimal(input_tokens) * price.input_cost_per_mtok
         + Decimal(output_tokens) * price.output_cost_per_mtok

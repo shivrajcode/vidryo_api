@@ -45,7 +45,7 @@ export default function Login() {
 
   return (
     <div className="login-page">
-      <div className="login-art" aria-hidden="true">
+      <div className="login-art">
         <div className="login-art-inner">
           <Link to="/" className="brand light">
             <span className="brand-mark">V</span>

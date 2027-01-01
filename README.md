@@ -36,6 +36,8 @@ The demo data and logins already exist in the shared Supabase project, so you do
 need to seed. `python -m scripts.seed_demo` is only for setting up a new, empty project
 or refreshing the demo data; it never changes the password of an existing login.
 
+See the [family module guide](app/modules/assistant/README.md) for assistant, notice and notification workflows.
+
 ## Structure
 
 ```

@@ -93,7 +93,7 @@ async def main() -> None:
     settings = get_settings()
     if not settings.is_local:
         sys.exit("Refusing to seed: APP_ENV is not 'local'.")
-    if settings.demo_password is None:
+    if settings.demo_password is None or settings.demo_password.get_secret_value() in ("", "change-me-demo-password"):
         sys.exit("Set DEMO_PASSWORD in .env first.")
     password = settings.demo_password.get_secret_value()
     sb = await init_supabase()

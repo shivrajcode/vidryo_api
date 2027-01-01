@@ -9,11 +9,9 @@ os.environ.update(
         "APP_ENV": "test",
         "DEMO_PASSWORD": "",
         "AI_API_KEY": "",
+        "AI_BASE_URL": "http://127.0.0.1:1/v1",
     }
 )
-# Unset (not just empty) so a developer's local .env values are not used either.
-for _key in ("AI_API_KEY", "DEMO_PASSWORD"):
-    os.environ.pop(_key)
 
 import pytest  # noqa: E402
 

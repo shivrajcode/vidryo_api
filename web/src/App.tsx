@@ -5,7 +5,7 @@ import { PageLoader } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { navById } from "./lib/nav";
 import Landing from "./pages/Landing";
-import { CostMeter, Dashboard, FinanceHr, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
+import { Assistant, CostMeter, Dashboard, FinanceHr, Notifications, Playground, ReportCards, ReportCardsPrint } from "./pages/lazy";
 
 const Login = lazy(() => import("./pages/Login"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -33,6 +33,8 @@ export default function App() {
             <Route path="login" element={<Login />} />
             <Route path="app" element={<AppShell />}>
               <Route index element={<Dashboard />} />
+              <Route path="assistant" element={<RequireRole roles={roles("assistant")}><Assistant /></RequireRole>} />
+              <Route path="notifications" element={<RequireRole roles={roles("notifications")}><Notifications /></RequireRole>} />
               <Route path="report-cards" element={<RequireRole roles={roles("report-cards")}><ReportCards /></RequireRole>} />
               <Route path="playground" element={<RequireRole roles={roles("playground")}><Playground /></RequireRole>} />
               <Route path="cost-meter" element={<RequireRole roles={roles("cost-meter")}><CostMeter /></RequireRole>} />

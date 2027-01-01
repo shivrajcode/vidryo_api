@@ -12,6 +12,8 @@ export interface NavItem {
 // Pages that exist today. roles = who may open them.
 export const NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", to: "/app", icon: "home", roles: "*" },
+  { id: "assistant", label: "Assistant & notices", to: "/app/assistant", icon: "chat", roles: ["parent", "student", "teacher", "school_admin"] },
+  { id: "notifications", label: "Notifications", to: "/app/notifications", icon: "bell", roles: ["school_admin", "teacher", "staff", "accountant", "parent", "student"] },
   { id: "report-cards", label: "Report cards", to: "/app/report-cards", icon: "doc",
     roles: ["super_admin", "school_admin", "teacher"] },
   { id: "playground", label: "AI playground", to: "/app/playground", icon: "spark", roles: ["super_admin"] },
@@ -23,7 +25,6 @@ export const NAV: NavItem[] = [
 
 // Modules other interns are building; shown as "coming soon".
 export const COMING_SOON: { label: string; icon: IconName; owner: string }[] = [
-  { label: "Assistant & notices", icon: "chat", owner: "Samir" },
   { label: "Operations", icon: "bus", owner: "Anuj" },
   { label: "Monitoring", icon: "pulse", owner: "Raj Krishna" },
 ];

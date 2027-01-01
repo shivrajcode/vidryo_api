@@ -237,13 +237,19 @@ class AIGateway:
 
     async def _call_ai(self, call: _Call, system_prompt: str, max_tokens: int | None,
                        temperature: float | None, limit_warning: bool) -> GatewayResult:
+        # Price the exact model ID sent to the provider. Responses can use version aliases.
+        price = await self._repo.get_model_price(self._settings.ai_default_model)
+        if price is None:
+            request_id = await self._log(call, Route.AI, RequestStatus.ERROR,
+                                         error_message="Requested model has no registered price")
+            raise AIProviderError(request_id=request_id)
         masked_prompt = call.masker.mask(call.prompt)
         messages = [
             ChatMessage("system", call.masker.mask(system_prompt)),
             ChatMessage("user", masked_prompt),
         ]
         try:
-            result = await self._llm.complete(messages, max_output_tokens=max_tokens,
+            result = await self._llm.complete(messages, model=price.id, max_output_tokens=max_tokens,
                                               temperature=temperature)
         except LLMError as e:
             logger.warning("AI provider call failed: %s", e, extra={"tool_key": call.tool_key})
@@ -255,16 +261,12 @@ class AIGateway:
             raise AIProviderError(request_id=request_id) from None
 
         text = call.masker.unmask(result.text)
-        price = await self._repo.get_model_price(result.model)
-        if price is None:
-            logger.warning("No price in ai_models for model; cost logged as 0",
-                           extra={"model": result.model})
         cost = compute_cost(price, result.input_tokens, result.output_tokens)
         latency = call.elapsed_ms()
 
         request_id = await self._log(
             call, Route.AI, RequestStatus.SUCCESS,
-            model_id=price.id if price else None,
+            model_id=price.id,
             input_tokens=result.input_tokens, output_tokens=result.output_tokens,
             cost_usd=cost, latency_ms=latency, result_text=text,
         )

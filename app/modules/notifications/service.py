@@ -1,7 +1,14 @@
-"""Business logic for notifications (owner: Samir).
+"""Recipient and school scoping for in-app notifications."""
 
-Rules:
-- Always filter queries by user.school_id.
-- Numbers (totals, averages, counts) are computed here in code, never by AI.
-- Every AI call must be logged to the ai_requests table.
-"""
+from fastapi import HTTPException
+
+
+def visible(query, user):
+    if not user.school_id:
+        raise HTTPException(403, "School account required")
+    return (
+        query.eq("school_id", str(user.school_id))
+        .eq("recipient_profile_id", str(user.id))
+        .eq("channel", "in_app")
+        .neq("status", "cancelled")
+    )
