@@ -1,4 +1,3 @@
-import os
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
@@ -22,16 +21,16 @@ async def public_config(response: Response) -> dict:
     """Public values the frontend needs to log in. Never return the secret key here.
 
     Demo accounts (for the one-click login buttons) are included only when
-    APP_ENV=local and DEMO_PASSWORD is set, and never on Vercel: the deployed site
-    is public, so a copied local .env there must not publish the password.
+    APP_ENV=local and DEMO_PASSWORD is set. The deployed demo site sets both on purpose,
+    which makes the demo password public there. Before real schools use the site, set
+    APP_ENV=production on Vercel to remove the buttons and the password.
     """
     response.headers["Cache-Control"] = "no-store"
     s = get_settings()
     body: dict = {"supabase_url": s.supabase_url, "supabase_publishable_key": s.supabase_publishable_key}
     # Settings defaults to local, so require an explicit opt-in for demo credentials.
     password = s.demo_password.get_secret_value() if s.demo_password else ""
-    on_vercel = bool(os.environ.get("VERCEL"))  # set by Vercel itself on every deployment
-    if s.is_local and not on_vercel and "app_env" in s.model_fields_set and password.strip():
+    if s.is_local and "app_env" in s.model_fields_set and password.strip():
         body["demo"] = {
             "password": password,
             "accounts": [

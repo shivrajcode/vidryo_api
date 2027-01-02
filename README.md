@@ -30,7 +30,7 @@ serves `web/dist`.
 To sign in, choose your role, search your school, then enter your email and password. Role and school
 must match the account; access itself always comes from the profile on the server.
 
-On the sign-in page (local only) the **Demo login** buttons fill in the whole form
+On the sign-in page (locally and on the demo site, while `APP_ENV=local`) the **Demo login** buttons fill in the whole form
 for each role: Super Admin, School Admin, Teacher, Accountant, Staff, Parent,
 Student and Admin of the second school. The password is `DEMO_PASSWORD` in `.env`:
 everyone must use the same value, so ask the team lead for it.
