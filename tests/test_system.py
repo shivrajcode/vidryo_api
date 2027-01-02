@@ -45,6 +45,7 @@ def _settings(**overrides):
 def test_demo_accounts_only_in_local(monkeypatch):
     import app.routers.system as system
 
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="local", demo_password="pw-123456"))
     with TestClient(app) as client:
         body = client.get("/api/config").json()
@@ -54,6 +55,18 @@ def test_demo_accounts_only_in_local(monkeypatch):
     monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="production", demo_password="pw-123456"))
     with TestClient(app) as client:
         assert "demo" not in client.get("/api/config").json()
+
+
+def test_demo_password_is_never_public_on_vercel(monkeypatch):
+    """Even when the local .env, with APP_ENV=local, was copied to Vercel."""
+    from app.routers import system
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(system, "get_settings", lambda: _settings(app_env="local", demo_password="pw-123456"))
+    with TestClient(app) as client:
+        response = client.get("/api/config")
+        assert "demo" not in response.json()
+        assert "pw-123456" not in response.text
 
 
 def test_demo_requires_explicit_local_environment_and_password(monkeypatch):
